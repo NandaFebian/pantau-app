@@ -1,0 +1,492 @@
+import { Fragment, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CalendarDays,
+  Camera,
+  ChevronRight,
+  Clock,
+  Globe,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+  UserCog,
+  Zap,
+} from 'lucide-react';
+import { Page } from '@/components/layout/AppShell';
+import { Badge, Button, Empty, Loading, Panel, StatusBadge } from '@/components/ui/primitives';
+import { Menu, type MenuEntry } from '@/components/ui/Menu';
+import { useFeedback } from '@/components/ui/feedback';
+import { HddBars, ProtocolBadge, RecordingBadge, TimeSyncBadge } from '@/components/camera/badges';
+import { CameraCard, CameraGrid } from '@/components/camera/CameraCard';
+import { useAuth } from '@/auth/AuthContext';
+import { api } from '@/lib/api';
+import { qk, useBackgroundJob, useDvrs, useLocations, useRefreshDvrData, useRegions, useStorageAll, useTimeStatus } from '@/lib/queries';
+import { cn, formatShortDate } from '@/lib/format';
+import type { Camera as Cam, Disk, Dvr, JobStatus } from '@/lib/types';
+import { FLAT_MODES, SORT_OPTIONS, sortDvrs, type SortMode } from './sorting';
+import { DvrFormModal } from './DvrFormModal';
+import { DvrUsersModal } from './DvrUsersModal';
+import { BulkNtpModal } from './BulkNtpModal';
+import { ImportCsvModal } from './ImportCsvModal';
+
+export function DvrTablePage() {
+  const { perms, isSuperadmin } = useAuth();
+  const { toast, confirm } = useFeedback();
+  const qc = useQueryClient();
+  const refreshAll = useRefreshDvrData();
+  const canManage = !!perms?.canManageDvr;
+
+  const [regionId, setRegionId] = useState('');
+  const [sort, setSort] = useState<SortMode>('default');
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+
+  const [formDvr, setFormDvr] = useState<Dvr | 'new' | null>(null);
+  const [usersDvr, setUsersDvr] = useState<Dvr | null>(null);
+  const [ntpOpen, setNtpOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const { data: regions = [] } = useRegions();
+  const { data: locations = [] } = useLocations();
+  const { data: dvrs, isLoading } = useDvrs(regionId);
+  const { data: storage = {} } = useStorageAll();
+  const { data: timeStatus, dataUpdatedAt: tsAt } = useTimeStatus();
+
+  const invalidateDvrs = () => qc.invalidateQueries({ queryKey: qk.dvrsAll });
+
+  /* ---- background jobs ---- */
+  const pingJob = useBackgroundJob<JobStatus>('/api/dvr/ping-all/status', {
+    onTick: (_s, t) => t % 3 === 0 && invalidateDvrs(),
+    onDone: (st) => {
+      if (st.completed > 0) toast(`Selesai mengecek ${st.total} DVR: ${st.online} online, ${st.offline} offline`, 'success');
+      refreshAll();
+    },
+  });
+  const syncJob = useBackgroundJob<JobStatus>('/api/dvr/sync-time-all/status', {
+    onDone: (st) => {
+      if (st.total > 0) toast(`Sync waktu selesai: ${st.success} berhasil, ${st.failed} gagal`, st.failed ? 'info' : 'success');
+      refreshAll();
+    },
+  });
+  const recJob = useBackgroundJob<JobStatus>('/api/dvr/check-recording-all/status', {
+    onTick: (_s, t) => t % 4 === 0 && invalidateDvrs(),
+    onDone: (st) => {
+      if (st.total > 0) toast(`Cek rekaman selesai: ${st.success} berhasil, ${st.failed} gagal`, 'success');
+      invalidateDvrs();
+    },
+  });
+
+  const startJob = async (path: string, body: object, job: { poll: () => void }, startMsg: string) => {
+    toast(startMsg);
+    try {
+      const res = await api<{ message?: string }>(path, { method: 'POST', body });
+      toast(res.message || 'Berjalan di background…', 'info');
+      job.poll();
+    } catch (e) {
+      toast(`Gagal: ${(e as Error).message}`, 'error');
+    }
+  };
+  const region = regionId ? { region_id: regionId } : {};
+
+  /* ---- per-DVR actions ---- */
+  const act = async (fn: () => Promise<unknown>, okMsg: string | ((r: never) => string), pending?: string) => {
+    if (pending) toast(pending);
+    try {
+      const r = await fn();
+      toast(typeof okMsg === 'string' ? okMsg : okMsg(r as never), 'success');
+      refreshAll();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const pingDvr = (d: Dvr) =>
+    act(
+      () => api<{ online: boolean }>(`/api/dvr/${d.id}/ping`, { method: 'POST' }),
+      (r: { online: boolean }) => (r.online ? `${d.name} online` : `${d.name} tidak dapat dihubungi`),
+      `Mengecek koneksi ${d.name}…`,
+    );
+  const syncTime = (d: Dvr) => act(() => api(`/api/dvr/${d.id}/sync-time`, { method: 'POST' }), 'Jam DVR berhasil disinkronkan', 'Menyinkronkan jam DVR…');
+  const checkRec = (d: Dvr) =>
+    act(
+      () => api<{ hasRecording: boolean; recording_start_at: string; retention_days: number }>(`/api/dvr/${d.id}/check-recording`, { method: 'POST' }),
+      (r: { hasRecording: boolean; recording_start_at: string; retention_days: number }) =>
+        r.hasRecording ? `Rekaman sejak ${formatShortDate(r.recording_start_at)} (${r.retention_days} hari)` : 'Tidak ditemukan rekaman pada DVR ini',
+      'Mengecek tanggal rekaman di DVR…',
+    );
+  const deleteDvr = async (d: Dvr) => {
+    if (!(await confirm({ title: `Hapus DVR "${d.name}"?`, message: 'Data kamera milik DVR ini juga akan dihapus. Tindakan ini tidak dapat dibatalkan.', danger: true, confirmLabel: 'Hapus DVR' })))
+      return;
+    act(() => api(`/api/dvr/${d.id}`, { method: 'DELETE' }), 'DVR berhasil dihapus');
+  };
+
+  const toggle = (id: number) =>
+    setExpanded((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  /* ---- filter + grouping ---- */
+  const filtered = useMemo(() => {
+    const q = query.toLowerCase().trim();
+    if (!dvrs) return [];
+    if (!q) return dvrs;
+    return dvrs.filter((d) => d.name.toLowerCase().includes(q) || d.ip_address.includes(q) || (d.location || '').toLowerCase().includes(q));
+  }, [dvrs, query]);
+
+  const groups = useMemo(() => {
+    if (FLAT_MODES.includes(sort)) return [{ key: SORT_OPTIONS.find((o) => o.value === sort)!.label, flat: true, list: sortDvrs(filtered, sort, storage) }];
+    const m = new Map<string, Dvr[]>();
+    filtered.forEach((d) => {
+      const k = d.location || 'Tanpa lokasi';
+      m.set(k, [...(m.get(k) || []), d]);
+    });
+    const order = locations.map((l) => l.name);
+    return [...m.keys()]
+      .sort((a, b) => {
+        const ia = order.indexOf(a);
+        const ib = order.indexOf(b);
+        if (ia === -1 && ib === -1) return a.localeCompare(b);
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      })
+      .map((k) => ({ key: k, flat: false, list: sortDvrs(m.get(k)!, sort, storage) }));
+  }, [filtered, sort, storage, locations]);
+
+  const ts = useMemo(() => {
+    const list = timeStatus?.devices || [];
+    return {
+      synced: list.filter((r) => r.time_diff_seconds != null && Math.abs(r.time_diff_seconds) <= 300).length,
+      drift: list.filter((r) => r.time_diff_seconds != null && Math.abs(r.time_diff_seconds) > 300).length,
+      unknown: list.filter((r) => r.time_diff_seconds == null).length,
+    };
+  }, [timeStatus]);
+
+  const menuFor = (d: Dvr): MenuEntry[] => {
+    const validIp = d.ip_address && d.ip_address !== '0.0.0.0';
+    return [
+      { label: expanded.has(d.id) ? 'Sembunyikan kamera' : 'Lihat thumbnail kamera', icon: <Camera />, onSelect: () => toggle(d.id) },
+      { label: 'Ping / cek status', icon: <RefreshCw />, onSelect: () => pingDvr(d) },
+      { label: 'Sinkronkan waktu', icon: <Clock />, onSelect: () => syncTime(d) },
+      { label: 'Cek tanggal rekaman', icon: <CalendarDays />, onSelect: () => checkRec(d) },
+      { label: 'Buka web DVR', icon: <Globe />, href: `http://${encodeURIComponent(d.ip_address)}:${d.port || 80}`, hidden: !validIp },
+      'sep',
+      { label: 'Edit DVR', icon: <Pencil />, onSelect: () => setFormDvr(d), hidden: !canManage },
+      { label: 'Kelola user DVR', icon: <UserCog />, onSelect: () => setUsersDvr(d), hidden: !canManage || d.protocol === 'onvif' },
+      'sep',
+      { label: 'Hapus DVR', icon: <Trash2 />, tone: 'danger', onSelect: () => deleteDvr(d), hidden: !isSuperadmin },
+    ];
+  };
+
+  const jobLabel = (j: { running: boolean; status: JobStatus | null }, idle: string) => (j.running ? `${j.status?.completed ?? 0}/${j.status?.total ?? 0}` : idle);
+
+  return (
+    <Page>
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[220px] flex-1 sm:max-w-[320px]">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
+          <input className="field !pl-8" placeholder="Cari nama DVR, IP, lokasi…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <select className="field !w-auto" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+          <option value="">Semua wilayah</option>
+          {regions.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        <select className="field !w-auto" value={sort} onChange={(e) => setSort(e.target.value as SortMode)}>
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {canManage && (
+            <>
+              <Button icon={<Upload className="size-3.5" />} onClick={() => setImportOpen(true)}>
+                Import CSV
+              </Button>
+              <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setFormDvr('new')}>
+                Tambah DVR
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Operasi massal */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
+        <span className="eyebrow mr-1">Operasi massal</span>
+        <Button
+          size="xs"
+          icon={<Zap className="size-3" />}
+          loading={pingJob.running}
+          onClick={() => startJob('/api/dvr/ping-all', { syncTime: true, only_offline: true, ...region }, pingJob, 'Memeriksa DVR yang sedang offline…')}
+        >
+          {jobLabel(pingJob, 'Ping DVR offline')}
+        </Button>
+        <Button
+          size="xs"
+          icon={<RefreshCw className="size-3" />}
+          disabled={pingJob.running}
+          onClick={() => startJob('/api/dvr/ping-all', { syncTime: true, ...region }, pingJob, 'Memulai pengecekan semua DVR (prioritas offline)…')}
+        >
+          {pingJob.running ? `${pingJob.status?.online ?? 0} online` : 'Cek semua DVR'}
+        </Button>
+        <Button size="xs" icon={<CalendarDays className="size-3" />} loading={recJob.running} onClick={() => startJob('/api/dvr/check-recording-all', region, recJob, 'Memulai pengecekan tanggal rekaman…')}>
+          {jobLabel(recJob, 'Cek rekaman')}
+        </Button>
+        {canManage && (
+          <>
+            <Button size="xs" icon={<Clock className="size-3" />} loading={syncJob.running} onClick={() => startJob('/api/dvr/sync-time-all', {}, syncJob, 'Memulai sinkronisasi waktu paralel…')}>
+              {jobLabel(syncJob, 'Sync waktu')}
+            </Button>
+            <Button size="xs" icon={<Globe className="size-3" />} onClick={() => setNtpOpen(true)}>
+              Bulk NTP & zona waktu
+            </Button>
+          </>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]" title="Selisih jam DVR terhadap server (ambang 5 menit)">
+          <span className="flex items-center gap-1.5">
+            <span className="led led-ok !size-1.5" /> Sinkron <b className="font-mono font-medium">{ts.synced}</b>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="led led-warn !size-1.5" /> Selisih &gt;5 mnt <b className="font-mono font-medium">{ts.drift}</b>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="led led-idle !size-1.5" /> Belum dicek <b className="font-mono font-medium">{ts.unknown}</b>
+          </span>
+          {tsAt > 0 && <span className="font-mono text-[11px] text-faint">{new Date(tsAt).toLocaleTimeString('id-ID')}</span>}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <Loading label="Memuat daftar DVR…" />
+      ) : !filtered.length ? (
+        <Panel>
+          <Empty>{dvrs?.length ? 'Tidak ada DVR yang cocok dengan pencarian' : 'Belum ada DVR terdaftar'}</Empty>
+        </Panel>
+      ) : (
+        groups.map((g) => {
+          const online = g.list.filter((d) => d.status === 'online').length;
+          const cams = g.list.reduce((s, d) => s + (d.installed_cameras || d.channel_count || 0), 0);
+          const camsOn = g.list.reduce((s, d) => s + (d.online_cameras || 0), 0);
+          const tone = online === g.list.length ? 'online' : online === 0 ? 'offline' : 'warn';
+          return (
+            <Panel
+              key={g.key}
+              title={
+                <span className="flex items-center gap-2.5">
+                  {!g.flat && <span className={cn('led', tone === 'online' ? 'led-ok' : tone === 'offline' ? 'led-bad' : 'led-warn')} />}
+                  {g.key}
+                </span>
+              }
+              actions={
+                <span className="font-mono text-[11.5px] text-muted tabular-nums">
+                  {g.flat ? `${g.list.length} DVR` : `${online}/${g.list.length} DVR online · ${camsOn}/${cams} kamera`}
+                </span>
+              }
+            >
+              <div className="overflow-x-auto">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="w-8" />
+                      <th>DVR</th>
+                      <th>Alamat</th>
+                      <th>Protokol</th>
+                      <th>Kamera</th>
+                      <th>Status</th>
+                      <th>
+                        <button className="cursor-pointer uppercase hover:text-ink" onClick={() => setSort(sort === 'time-asc' ? 'time-desc' : 'time-asc')}>
+                          Waktu {sort === 'time-asc' ? '▲' : sort === 'time-desc' ? '▼' : '↕'}
+                        </button>
+                      </th>
+                      <th>HDD</th>
+                      <th>Rekaman</th>
+                      <th className="right-0 z-[2]" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {g.list.map((d) => (
+                      <Fragment key={d.id}>
+                        <DvrRow
+                          d={d}
+                          disks={storage[d.id] || []}
+                          open={expanded.has(d.id)}
+                          onToggle={() => toggle(d.id)}
+                          onSync={() => syncTime(d)}
+                          onCheckRec={() => checkRec(d)}
+                          menu={menuFor(d)}
+                        />
+                        {expanded.has(d.id) && (
+                          <tr>
+                            <td colSpan={10} className="!bg-surface-2 !p-0">
+                              <DvrCameras dvr={d} onSync={() => syncTime(d)} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          );
+        })
+      )}
+
+      {formDvr && <DvrFormModal dvr={formDvr === 'new' ? null : formDvr} onClose={() => setFormDvr(null)} onSaved={refreshAll} />}
+      {usersDvr && <DvrUsersModal dvr={usersDvr} onClose={() => setUsersDvr(null)} />}
+      {ntpOpen && <BulkNtpModal regions={regions} onClose={() => setNtpOpen(false)} onDone={refreshAll} />}
+      {importOpen && <ImportCsvModal onClose={() => setImportOpen(false)} onImported={refreshAll} />}
+    </Page>
+  );
+}
+
+function DvrRow({
+  d,
+  disks,
+  open,
+  onToggle,
+  onSync,
+  onCheckRec,
+  menu,
+}: {
+  d: Dvr;
+  disks: Disk[];
+  open: boolean;
+  onToggle: () => void;
+  onSync: () => void;
+  onCheckRec: () => void;
+  menu: MenuEntry[];
+}) {
+  const installed = d.installed_cameras || d.channel_count || 0;
+  const online = d.online_cameras || 0;
+  const camTone = installed && online === installed ? 'text-ok' : online === 0 ? 'text-bad' : 'text-warn';
+  return (
+    <tr className={cn(open && '[&>td]:!bg-surface-2')}>
+      <td className="!pr-0">
+        <button onClick={onToggle} className="grid size-6 cursor-pointer place-items-center rounded text-muted hover:bg-surface-3 hover:text-ink" title="Thumbnail kamera">
+          <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
+        </button>
+      </td>
+      <td className="min-w-[200px] cursor-pointer" onClick={onToggle}>
+        <div className="font-medium">{d.name}</div>
+        {(d.model || d.serial_number) && (
+          <div className="mt-0.5 max-w-[240px] truncate font-mono text-[10.5px] text-muted" title={`${d.model || ''} ${d.serial_number || ''}`}>
+            {d.model}
+            {d.model && d.serial_number && ' · '}
+            {d.serial_number && `SN ${d.serial_number}`}
+          </div>
+        )}
+        {d.notes && <div className="mt-1 max-w-[260px] text-[11.5px] text-warn">{d.notes}</div>}
+      </td>
+      <td className="font-mono text-[12px] whitespace-nowrap text-ink-2">
+        {d.ip_address}:{d.port}
+      </td>
+      <td>
+        <ProtocolBadge protocol={d.protocol} />
+      </td>
+      <td className="whitespace-nowrap">
+        <button onClick={onToggle} className="cursor-pointer font-mono text-[12.5px] tabular-nums hover:underline">
+          <span className={camTone}>{online}</span>
+          <span className="text-faint">/{installed}</span>
+        </button>
+        {!!d.installed_cameras && d.installed_cameras !== d.channel_count && <div className="font-mono text-[10px] text-faint">{d.channel_count}ch</div>}
+      </td>
+      <td>
+        <StatusBadge status={d.status} />
+      </td>
+      <td>
+        <TimeSyncBadge diff={d.time_diff_seconds} deviceTime={d.device_time} onSync={onSync} />
+      </td>
+      <td>
+        <HddBars disks={disks} />
+      </td>
+      <td>
+        <RecordingBadge dvr={d} onCheck={onCheckRec} />
+      </td>
+      <td className="sticky right-0 bg-surface text-right shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.5)]">
+        <Menu
+          items={menu}
+          trigger={({ onClick, open: o }) => (
+            <button onClick={onClick} className={cn('grid size-7 cursor-pointer place-items-center rounded-md border border-line text-muted hover:border-line-strong hover:text-ink', o && 'border-accent text-accent')} title="Aksi">
+              <MoreHorizontal className="size-4" />
+            </button>
+          )}
+        />
+      </td>
+    </tr>
+  );
+}
+
+function DvrCameras({ dvr, onSync }: { dvr: Dvr; onSync: () => void }) {
+  const toast = useFeedback().toast;
+  const qc = useQueryClient();
+  const { data: cams, isLoading, error } = useQuery({ queryKey: qk.cameras(dvr.id), queryFn: () => api<Cam[]>(`/api/dvr/${dvr.id}/cameras`) });
+  const [busy, setBusy] = useState(false);
+
+  const refreshAll = async () => {
+    setBusy(true);
+    toast('Mengambil snapshot semua kamera DVR, harap tunggu…');
+    try {
+      const res = await api<{ message: string }>(`/api/dvr/${dvr.id}/refresh-thumbnails`, { method: 'POST' });
+      toast(res.message, 'success');
+      qc.invalidateQueries({ queryKey: qk.cameras(dvr.id) });
+    } catch (e) {
+      toast(`Gagal refresh snapshot: ${(e as Error).message}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (isLoading) return <Loading label="Memuat kamera…" />;
+  if (error) return <Empty tone="bad">Gagal memuat kamera: {(error as Error).message}</Empty>;
+  if (!cams?.length) return <Empty>Tidak ada kamera terdaftar pada DVR ini.</Empty>;
+
+  const on = cams.filter((c) => c.status === 'online').length;
+  return (
+    <div className="px-4 py-4">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <span className="text-[13px] font-medium">Kamera {dvr.name}</span>
+        <Badge tone={on === cams.length ? 'ok' : 'warn'}>
+          {on}/{cams.length} aktif
+        </Badge>
+        <span className="flex items-center gap-2 text-[12px] text-muted">
+          Waktu DVR <TimeSyncBadge diff={dvr.time_diff_seconds} onSync={onSync} compact />
+        </span>
+        <Button size="xs" className="ml-auto" icon={<RefreshCw className="size-3" />} loading={busy} onClick={refreshAll}>
+          Refresh semua snapshot
+        </Button>
+      </div>
+      <CameraGrid>
+        {cams.map((c) => (
+          <CameraCard
+            key={c.channel_no}
+            cam={{
+              dvrId: dvr.id,
+              channelNo: c.channel_no,
+              name: c.name,
+              online: c.status === 'online',
+              lastAt: c.last_thumbnail_at,
+              thumbnailPath: c.thumbnail_path,
+              dvrName: dvr.name,
+              location: dvr.location,
+              installed: !!c.is_installed,
+            }}
+          />
+        ))}
+      </CameraGrid>
+    </div>
+  );
+}

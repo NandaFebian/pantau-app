@@ -1,0 +1,23 @@
+# Dependencies & build output
+node_modules/
+web/dist/
+
+# Database (live data, credentials) — never commit
+*.db
+*.db-shm
+*.db-wal
+*.db.*
+
+# Local data, backups & generated files
+data/
+archive/
+public/thumbnails/
+config/mediamtx-generated.yml
+
+# Environment / editor
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
