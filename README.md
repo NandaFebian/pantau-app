@@ -86,6 +86,8 @@ dvr-dashboard/
 
 **Import DVR massal dari CSV:** `node scripts/import-dvr.js data/DVR.csv --dry-run`
 
+**Pembersihan thumbnail:** berjalan otomatis tiap jam (file kamera yang sudah dihapus, placeholder lama, snapshot > `THUMBNAIL_MAX_AGE_DAYS`, sisa file temp FFmpeg). Manual: `npm run cleanup:thumbnails -- --dry-run`
+
 ---
 
 ## 🔐 Role & Hak Akses
@@ -129,6 +131,8 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 | `ADMIN_INITIAL_PASSWORD` | Password awal user `admin`, hanya saat database pertama dibuat (default `admin123`). |
 | `DB_PATH` | Lokasi file SQLite (default `dvr_monitor.db` di root). |
 | `QNAP_HOST`, `QNAP_USER`, `QNAP_PASS`, … | Koneksi NAS QNAP untuk fitur Layout PDF. Kosong = fitur nonaktif. |
+| `THUMBNAIL_MAX_AGE_DAYS` | Snapshot kamera lebih tua dari N hari dihapus & diambil ulang saat dilihat (default `30`, `0` = nonaktif). |
+| `THUMBNAIL_DIR` | Lokasi folder thumbnail (default `public/thumbnails`). |
 | `CCTV_ENCRYPT_KEY` | Kunci 32 karakter untuk enkripsi password kamera (fitur streaming MediaMTX). |
 
 Variabel yang sudah diset di environment sistem (PM2, systemd, Docker) tidak ditimpa oleh `.env`.

@@ -156,7 +156,7 @@ async function ffmpegRtspSnapshot(dvr, channelNo, timeoutMs = 10000) {
 
 const router = express.Router();
 
-const THUMBNAIL_DIR = path.join(__dirname, '../../public/thumbnails');
+const { THUMBNAIL_DIR } = require('../lib/paths');
 if (!fs.existsSync(THUMBNAIL_DIR)) {
   try {
     fs.mkdirSync(THUMBNAIL_DIR, { recursive: true });

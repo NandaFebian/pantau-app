@@ -12,6 +12,7 @@ const rateLimit = rateLimitPkg.rateLimit || rateLimitPkg.default || rateLimitPkg
 
 const { bandwidthMiddleware } = require('./lib/bandwidthTracker');
 const { gzipJson, gzipStatic } = require('./middleware/compression');
+const { THUMBNAIL_DIR } = require('./lib/paths');
 
 const routes = {
   '/api/auth': require('./routes/auth'),
@@ -62,8 +63,8 @@ function createApp() {
   app.use('/api', (req, res) => res.status(404).json({ error: `Endpoint tidak ditemukan: ${req.method} ${req.originalUrl}` }));
 
   // ---------- File statis ----------
-  // Snapshot kamera hasil refresh-thumbnail disimpan di public/thumbnails
-  app.use('/thumbnails', express.static(path.join(PUBLIC_DIR, 'thumbnails'), { maxAge: 0 }));
+  // Snapshot kamera hasil refresh-thumbnail (default public/thumbnails, env THUMBNAIL_DIR)
+  app.use('/thumbnails', express.static(THUMBNAIL_DIR, { maxAge: 0 }));
 
   // UI lama tetap tersedia di /legacy selama masa transisi
   app.use('/legacy', gzipStatic(PUBLIC_DIR), express.static(PUBLIC_DIR, { index: 'index.html' }));

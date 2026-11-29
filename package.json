@@ -10,7 +10,8 @@
     "web:install": "npm --prefix web install",
     "web:dev": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
-    "typecheck": "npm --prefix web run typecheck"
+    "typecheck": "npm --prefix web run typecheck",
+    "cleanup:thumbnails": "node scripts/cleanup-thumbnails.js"
   },
   "dependencies": {
     "axios": "^1.6.7",
