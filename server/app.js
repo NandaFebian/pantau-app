@@ -33,9 +33,8 @@ for (const [mount, mod] of Object.entries(routes)) {
   }
 }
 
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const WEB_DIST = path.join(__dirname, '..', 'web', 'dist');
-const hasNewUi = () => fs.existsSync(path.join(WEB_DIST, 'index.html'));
+const hasBuiltUi = () => fs.existsSync(path.join(WEB_DIST, 'index.html'));
 
 function createApp() {
   const app = express();
@@ -57,7 +56,7 @@ function createApp() {
   for (const [mount, router] of Object.entries(routes)) app.use(mount, router);
 
   app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', ui: hasNewUi() ? 'web' : 'legacy', timestamp: new Date().toISOString() });
+    res.json({ status: 'ok', ui_built: hasBuiltUi(), timestamp: new Date().toISOString() });
   });
   // Endpoint /api yang tidak dikenal → JSON 404 (bukan HTML SPA)
   app.use('/api', (req, res) => res.status(404).json({ error: `Endpoint tidak ditemukan: ${req.method} ${req.originalUrl}` }));
@@ -66,10 +65,7 @@ function createApp() {
   // Snapshot kamera hasil refresh-thumbnail (default public/thumbnails, env THUMBNAIL_DIR)
   app.use('/thumbnails', express.static(THUMBNAIL_DIR, { maxAge: 0 }));
 
-  // UI lama tetap tersedia di /legacy selama masa transisi
-  app.use('/legacy', gzipStatic(PUBLIC_DIR), express.static(PUBLIC_DIR, { index: 'index.html' }));
-
-  // UI baru (React, hasil `npm run build`). Kalau belum di-build, fallback ke UI lama.
+  // Frontend React (hasil `npm run build` → web/dist)
   const assetsDir = `${path.sep}assets${path.sep}`;
   app.use(
     gzipStatic(WEB_DIST),
@@ -82,8 +78,8 @@ function createApp() {
   // SPA fallback: semua route non-API diarahkan ke index.html
   app.get('*', (req, res) => {
     res.set('Cache-Control', 'no-cache');
-    if (hasNewUi()) return res.sendFile(path.join(WEB_DIST, 'index.html'));
-    return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+    if (hasBuiltUi()) return res.sendFile(path.join(WEB_DIST, 'index.html'));
+    return res.status(503).type('text').send('Frontend belum di-build. Jalankan: npm run build');
   });
 
   return app;

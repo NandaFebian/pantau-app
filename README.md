@@ -41,7 +41,7 @@ cp .env.example .env   # lalu isi JWT_SECRET dll. (lihat bagian Konfigurasi)
 ```bash
 npm start
 ```
-Buka **http://localhost:3002**. UI lama masih tersedia di **/legacy/** selama masa transisi.
+Buka **http://localhost:3002**.
 
 ### Mode pengembangan frontend
 ```bash
@@ -76,15 +76,12 @@ dvr-dashboard/
 │       ├── components/    — Komponen bersama (layout, kamera, UI primitif)
 │       ├── lib/           — Klien API, tipe data, query hooks, formatter
 │       └── auth/          — Sesi login & izin
-├── public/                — UI lama (/legacy) + thumbnails/ snapshot kamera
-├── scripts/               — Utilitas CLI (import-dvr.js, generator config MediaMTX)
-├── config/                — Konfigurasi MediaMTX & nginx
-├── data/                  — File data DVR (CSV/XLSX) & template import
-├── docs/                  — Panduan pengguna, PRD, catatan
-└── archive/               — Backup lama (DB & kode sebelum refactor), tidak dipakai aplikasi
+├── public/thumbnails/     — Snapshot kamera (dibuat otomatis, dibersihkan tiap jam)
+├── scripts/               — Utilitas CLI (import DVR dari CSV, pembersihan thumbnail)
+└── docs/                  — Panduan pengguna (.docx)
 ```
 
-**Import DVR massal dari CSV:** `node scripts/import-dvr.js data/DVR.csv --dry-run`
+**Import DVR massal dari CSV:** `node scripts/import-dvr.js daftar-dvr.csv --dry-run`
 
 **Pembersihan thumbnail:** berjalan otomatis tiap jam (file kamera yang sudah dihapus, placeholder lama, snapshot > `THUMBNAIL_MAX_AGE_DAYS`, sisa file temp FFmpeg). Manual: `npm run cleanup:thumbnails -- --dry-run`
 
@@ -133,11 +130,10 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 | `QNAP_HOST`, `QNAP_USER`, `QNAP_PASS`, … | Koneksi NAS QNAP untuk fitur Layout PDF. Kosong = fitur nonaktif. |
 | `THUMBNAIL_MAX_AGE_DAYS` | Snapshot kamera lebih tua dari N hari dihapus & diambil ulang saat dilihat (default `30`, `0` = nonaktif). |
 | `THUMBNAIL_DIR` | Lokasi folder thumbnail (default `public/thumbnails`). |
-| `CCTV_ENCRYPT_KEY` | Kunci 32 karakter untuk enkripsi password kamera (fitur streaming MediaMTX). |
 
 Variabel yang sudah diset di environment sistem (PM2, systemd, Docker) tidak ditimpa oleh `.env`.
 
-> 🔒 Jangan pernah commit `.env`, file database (`*.db`), maupun folder `data/` dan `archive/` — semuanya sudah ada di `.gitignore`.
+> 🔒 Jangan pernah commit `.env`, file database (`*.db`), maupun folder thumbnail — semuanya sudah ada di `.gitignore`.
 
 ---
 

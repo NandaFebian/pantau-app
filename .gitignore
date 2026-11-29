@@ -8,16 +8,12 @@ web/dist/
 *.db-wal
 *.db.*
 
-# Local data, backups & generated files
-data/
-archive/
+# Runtime files
 public/thumbnails/
-config/mediamtx-generated.yml
 
 # Environment / editor
 .env
 .env.*
 !.env.example
-.claude/settings.local.json
 .DS_Store
 Thumbs.db

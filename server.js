@@ -21,7 +21,6 @@ app.listen(PORT, () => {
   console.log('==============================================');
   console.log(`  DVR Dashboard berjalan di port ${PORT}`);
   console.log(`  Buka: http://localhost:${PORT}`);
-  console.log(`  UI lama (transisi): http://localhost:${PORT}/legacy/`);
   console.log('  Auto-ping: tiap 5 menit · Sync waktu: tiap 10 menit');
   console.log('==============================================');
 });
