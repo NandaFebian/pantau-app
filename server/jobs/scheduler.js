@@ -1,10 +1,11 @@
-// Job terjadwal: auto-ping DVR, sinkronisasi waktu, retry antrian NTP, dan pembersihan thumbnail.
+// Job terjadwal: auto-ping DVR, sinkronisasi waktu, retry antrian NTP, pembersihan thumbnail, dan perawatan database.
 // Setiap job punya penjaga "sedang berjalan" supaya tidak menumpuk kalau
 // eksekusi sebelumnya belum selesai (misal banyak DVR lambat / timeout).
 
 const cron = require('node-cron');
 const dvrRoutes = require('../routes/dvr');
 const { cleanupThumbnails, formatResult } = require('./thumbnailCleanup');
+const { runDbMaintenance } = require('./dbMaintenance');
 
 const ts = () => new Date().toLocaleString('id-ID');
 
@@ -62,7 +63,11 @@ function startScheduler() {
   cron.schedule('*/5 * * * *', autoPing);
   cron.schedule('*/10 * * * *', syncTime);
   cron.schedule('* * * * *', ntpRetry);
+  // Retensi log + backup database setiap hari pukul 02:30.
+  const dbMaintenance = guarded('DB-Maintenance', runDbMaintenance);
+
   cron.schedule('17 * * * *', thumbCleanup);
+  cron.schedule('30 2 * * *', dbMaintenance);
   setTimeout(thumbCleanup, 60_000);
 
   // Ping awal 3 detik setelah start supaya data langsung fresh (termasuk sync waktu).

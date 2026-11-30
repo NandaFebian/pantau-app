@@ -10,6 +10,7 @@ web/dist/
 
 # Runtime files
 public/thumbnails/
+backups/
 
 # Environment / editor
 .env

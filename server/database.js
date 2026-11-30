@@ -90,6 +90,7 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_downtime_camera ON camera_downtime_log(camera_id);
   CREATE INDEX IF NOT EXISTS idx_downtime_open ON camera_downtime_log(camera_id, came_online_at);
+  CREATE INDEX IF NOT EXISTS idx_downtime_offline_at ON camera_downtime_log(went_offline_at);
 
   CREATE TABLE IF NOT EXISTS user_access (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,6 +175,7 @@ db.exec(`
     created_at TEXT DEFAULT (datetime('now','localtime')),
     FOREIGN KEY (user_id) REFERENCES users(id)
   );
+  CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at);
 `);
 
 // =============================================
@@ -316,6 +318,7 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_ntp_audit_dvr ON ntp_audit_logs(dvr_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_ntp_audit_job ON ntp_audit_logs(job_id);
+  CREATE INDEX IF NOT EXISTS idx_ntp_audit_created ON ntp_audit_logs(created_at);
 
   CREATE TABLE IF NOT EXISTS ntp_retry_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

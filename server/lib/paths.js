@@ -8,4 +8,9 @@ const THUMBNAIL_DIR = process.env.THUMBNAIL_DIR
   ? path.resolve(ROOT_DIR, process.env.THUMBNAIL_DIR)
   : path.join(ROOT_DIR, 'public', 'thumbnails');
 
-module.exports = { ROOT_DIR, THUMBNAIL_DIR };
+// BACKUP_DIR: tujuan backup harian database (default: backups/)
+const BACKUP_DIR = process.env.BACKUP_DIR
+  ? path.resolve(ROOT_DIR, process.env.BACKUP_DIR)
+  : path.join(ROOT_DIR, 'backups');
+
+module.exports = { ROOT_DIR, THUMBNAIL_DIR, BACKUP_DIR };

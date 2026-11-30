@@ -852,6 +852,7 @@ async function seedWitaClockAndReenableNtp(dvr, usedProtocol, config, beforeConf
 }
 
   let refNow = await getReferenceTime(config.ntpServer, config.ntpPort);
+  let clockCorrected = false;
   let dvrDate = parseDvrTimestamp(afterConfig.localTime);
   let diffSeconds = dvrDate ? Math.round((dvrDate.getTime() - refNow.getTime()) / 1000) : null;
 
@@ -871,6 +872,7 @@ async function seedWitaClockAndReenableNtp(dvr, usedProtocol, config, beforeConf
 
       if (diffSeconds !== null && Math.abs(diffSeconds) > 120) {
         await seedWitaClockAndReenableNtp(dvr, usedProtocol, config, beforeConfig, profile, timeoutMs);
+        clockCorrected = true;
         afterConfig = usedProtocol === 'psia'
           ? await readPsiaTimeConfig(dvr, timeoutMs)
           : await readIsapiTimeConfig(dvr, timeoutMs);
@@ -920,7 +922,12 @@ async function seedWitaClockAndReenableNtp(dvr, usedProtocol, config, beforeConf
   const status = verification.verified ? 'success' : 'failed';
   const errMsg = verification.verified ? null : `Verifikasi gagal: ${verification.issues.join('; ')}`;
 
-  recordNtpAuditLog({
+  // Sync rutin otomatis (tanpa user) yang tidak mengubah apa pun tidak dicatat: konfigurasi
+  // DVR sudah benar sebelum push, hasil terverifikasi, dan jam tidak perlu dikoreksi.
+  // Tanpa ini job Sync-Time 10 menit menulis ~65 ribu baris audit per hari.
+  const routineNoop = !userId && verification.verified && !clockCorrected
+    && verifyTimeConfig(beforeConfig, config).verified;
+  if (!routineNoop) recordNtpAuditLog({
     jobId, userId, username,
     dvr: { ...dvr, protocol: usedProtocol || dvr.protocol },
     action,
