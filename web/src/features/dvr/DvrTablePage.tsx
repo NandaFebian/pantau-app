@@ -308,16 +308,16 @@ export function DvrTablePage() {
                 </span>
               }
             >
-              <table className="data-table">
+              <table className="data-table [&_td]:px-2.5 [&_th]:px-2.5">
                 <thead>
                   <tr>
                     <th className="w-8" />
-                    {COLUMNS.map(([key, label]) => (
-                      <SortTh key={key} col={key} sort={sort} onSort={(k) => setSort((s) => nextSort(s, k))}>
+                    {COLUMNS.map(([key, label, cls]) => (
+                      <SortTh key={key} col={key} className={cls} sort={sort} onSort={(k) => setSort((s) => nextSort(s, k))}>
                         {label}
                       </SortTh>
                     ))}
-                    <th className="w-12" />
+                    <th className="w-10" />
                   </tr>
                 </thead>
                 <tbody>
@@ -358,23 +358,33 @@ export function DvrTablePage() {
 }
 
 /** Kolom data, urut sesuai tampilan; semua bisa diurutkan. */
-const COLUMNS: Array<[ColKey, string]> = [
+// Tabel tidak di-scroll horizontal: kolom disembunyikan bertahap sesuai lebar layar.
+// Isi kolom yang tersembunyi (alamat, protokol) dipindah ke kolom di sebelahnya.
+const SHOW = {
+  address: 'hidden lg:table-cell',
+  protocol: 'hidden 2xl:table-cell',
+  time: 'hidden sm:table-cell',
+  hdd: 'hidden md:table-cell',
+  recording: 'hidden sm:table-cell',
+} as const;
+
+const COLUMNS: Array<[ColKey, string, string?]> = [
   ['name', 'DVR'],
-  ['address', 'Alamat'],
-  ['protocol', 'Protokol'],
+  ['address', 'Alamat', SHOW.address],
+  ['protocol', 'Protokol', SHOW.protocol],
   ['cameras', 'Kamera'],
   ['status', 'Status'],
-  ['time', 'Waktu'],
-  ['hdd', 'HDD'],
-  ['recording', 'Rekaman'],
+  ['time', 'Waktu', SHOW.time],
+  ['hdd', 'HDD', SHOW.hdd],
+  ['recording', 'Rekaman', SHOW.recording],
 ];
 
-function SortTh({ col, sort, onSort, children }: { col: ColKey; sort: SortMode; onSort: (k: ColKey) => void; children: string }) {
+function SortTh({ col, sort, onSort, className, children }: { col: ColKey; sort: SortMode; onSort: (k: ColKey) => void; className?: string; children: string }) {
   const cur = parseCol(sort);
   const dir = cur?.key === col ? cur.dir : null;
   const Icon = dir === 'asc' ? ArrowUp : dir === 'desc' ? ArrowDown : ChevronsUpDown;
   return (
-    <th aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
+    <th className={className} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
       <button
         type="button"
         onClick={() => onSort(col)}
@@ -417,7 +427,7 @@ function DvrRow({
           <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
         </button>
       </td>
-      <td className="min-w-40 cursor-pointer wrap-break-word" onClick={onToggle}>
+      <td className="min-w-32 cursor-pointer wrap-break-word" onClick={onToggle}>
         <div className="font-medium">{d.name}</div>
         {showLocation && <div className="mt-0.5 text-[11.5px] text-muted">{d.location || 'Tanpa lokasi'}</div>}
         {(d.model || d.serial_number) && (
@@ -428,11 +438,22 @@ function DvrRow({
           </div>
         )}
         {d.notes && <div className="mt-1 max-w-[260px] text-[11.5px] text-warn">{d.notes}</div>}
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 lg:hidden">
+          <span className="font-mono text-[11px] text-ink-2">
+            {d.ip_address}:{d.port}
+          </span>
+          <ProtocolBadge protocol={d.protocol} />
+        </div>
       </td>
-      <td className="font-mono text-[12px] whitespace-nowrap text-ink-2">
-        {d.ip_address}:{d.port}
+      <td className={SHOW.address}>
+        <div className="font-mono text-[12px] whitespace-nowrap text-ink-2">
+          {d.ip_address}:{d.port}
+        </div>
+        <div className="mt-1 2xl:hidden">
+          <ProtocolBadge protocol={d.protocol} />
+        </div>
       </td>
-      <td>
+      <td className={SHOW.protocol}>
         <ProtocolBadge protocol={d.protocol} />
       </td>
       <td className="whitespace-nowrap">
@@ -445,16 +466,16 @@ function DvrRow({
       <td>
         <StatusBadge status={d.status} />
       </td>
-      <td>
+      <td className={SHOW.time}>
         <TimeSyncBadge diff={d.time_diff_seconds} deviceTime={d.device_time} onSync={onSync} />
       </td>
-      <td>
+      <td className={SHOW.hdd}>
         <HddBars disks={disks} />
       </td>
-      <td>
+      <td className={SHOW.recording}>
         <RecordingBadge dvr={d} onCheck={onCheckRec} />
       </td>
-      <td className="text-right">
+      <td className="w-10 text-right">
         <Menu
           items={menu}
           trigger={({ onClick, open: o }) => (

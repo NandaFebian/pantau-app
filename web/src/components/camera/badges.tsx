@@ -115,7 +115,7 @@ export function HddBars({ disks }: { disks: Disk[] }) {
         return (
           <div key={d.hdd_no} className="flex items-center gap-2" title={`HDD${d.hdd_no} · ${d.status} · ${gb} GB`}>
             <span className="w-8 font-mono text-[10px] text-muted">HDD{d.hdd_no}</span>
-            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-3">
+            <div className="h-1.5 w-10 overflow-hidden rounded-full bg-surface-3">
               <div className={cn('h-full rounded-full', !ok ? 'bg-bad' : used > 90 ? 'bg-warn' : 'bg-ok')} style={{ width: `${ok ? used : 100}%` }} />
             </div>
             <span className={cn('font-mono text-[10.5px] whitespace-nowrap tabular-nums', ok ? 'text-ink-2' : 'text-bad')}>
