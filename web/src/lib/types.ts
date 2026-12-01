@@ -71,6 +71,10 @@ export interface Camera {
   thumbnail_path?: string | null;
   last_thumbnail_at?: string | null;
   location?: string | null;
+  recording_start_at?: string | null;
+  recording_end_at?: string | null;
+  retention_days?: number | null;
+  retention_checked_at?: string | null;
 }
 
 export interface GalleryCamera extends Camera {

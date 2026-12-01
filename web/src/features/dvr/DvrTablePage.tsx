@@ -28,7 +28,7 @@ import { CameraCard, CameraGrid } from '@/components/camera/CameraCard';
 import { useAuth } from '@/auth/AuthContext';
 import { api } from '@/lib/api';
 import { qk, useBackgroundJob, useDvrs, useLocations, useRefreshDvrData, useRegions, useStorageAll, useTimeStatus } from '@/lib/queries';
-import { cn, formatShortDate } from '@/lib/format';
+import { cn } from '@/lib/format';
 import type { Camera as Cam, Disk, Dvr, JobStatus } from '@/lib/types';
 import { SORT_OPTIONS, nextSort, parseCol, sortDvrs, sortLabel, type ColKey, type SortMode } from './sorting';
 import { DvrFormModal } from './DvrFormModal';
@@ -80,6 +80,8 @@ export function DvrTablePage() {
     onDone: (st) => {
       if (st.total > 0) toast(`Cek rekaman selesai: ${st.success} berhasil, ${st.failed} gagal`, 'success');
       invalidateDvrs();
+      qc.invalidateQueries({ queryKey: ['cameras'] });
+      qc.invalidateQueries({ queryKey: qk.gallery });
     },
   });
 
@@ -113,12 +115,18 @@ export function DvrTablePage() {
       `Mengecek koneksi ${d.name}…`,
     );
   const syncTime = (d: Dvr) => act(() => api(`/api/dvr/${d.id}/sync-time`, { method: 'POST' }), 'Jam DVR berhasil disinkronkan', 'Menyinkronkan jam DVR…');
+  type RecResult = { hasRecording: boolean; cameras_total: number; cameras_with_recording: number; cameras_failed: number };
   const checkRec = (d: Dvr) =>
     act(
-      () => api<{ hasRecording: boolean; recording_start_at: string; retention_days: number }>(`/api/dvr/${d.id}/check-recording`, { method: 'POST' }),
-      (r: { hasRecording: boolean; recording_start_at: string; retention_days: number }) =>
-        r.hasRecording ? `Rekaman sejak ${formatShortDate(r.recording_start_at)} (${r.retention_days} hari)` : 'Tidak ditemukan rekaman pada DVR ini',
-      'Mengecek tanggal rekaman di DVR…',
+      async () => {
+        const r = await api<RecResult>(`/api/dvr/${d.id}/check-recording`, { method: 'POST' });
+        qc.invalidateQueries({ queryKey: qk.cameras(d.id) });
+        qc.invalidateQueries({ queryKey: qk.gallery });
+        return r;
+      },
+      (r: RecResult) =>
+        `${d.name}: ${r.cameras_with_recording}/${r.cameras_total} kamera punya rekaman` + (r.cameras_failed ? `, ${r.cameras_failed} gagal dicek` : ''),
+      'Mengecek rentang rekaman tiap kamera di DVR…',
     );
   const deleteDvr = async (d: Dvr) => {
     if (!(await confirm({ title: `Hapus DVR "${d.name}"?`, message: 'Data kamera milik DVR ini juga akan dihapus. Tindakan ini tidak dapat dibatalkan.', danger: true, confirmLabel: 'Hapus DVR' })))
@@ -515,6 +523,10 @@ function DvrCameras({ dvr, onSync }: { dvr: Dvr; onSync: () => void }) {
               dvrName: dvr.name,
               location: dvr.location,
               installed: !!c.is_installed,
+              recStart: c.recording_start_at,
+              recEnd: c.recording_end_at,
+              recDays: c.retention_days,
+              recCheckedAt: c.retention_checked_at,
             }}
           />
         ))}

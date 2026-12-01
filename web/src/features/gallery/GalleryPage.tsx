@@ -142,6 +142,10 @@ export function GalleryPage() {
                           location: c.dvr_location || c.location_name,
                           timeDiff: c.dvr_time_diff_seconds,
                           deviceTime: c.dvr_device_time,
+                          recStart: c.recording_start_at,
+                          recEnd: c.recording_end_at,
+                          recDays: c.retention_days,
+                          recCheckedAt: c.retention_checked_at,
                         }}
                       />
                     ))}

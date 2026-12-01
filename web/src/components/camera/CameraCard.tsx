@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Camera as CameraIcon, Loader2, Maximize2, Pencil, RefreshCw, Server } from 'lucide-react';
+import { CalendarDays, Camera as CameraIcon, Loader2, Maximize2, Pencil, RefreshCw, Server } from 'lucide-react';
 import { thumbnailUrl } from '@/lib/api';
-import { cn } from '@/lib/format';
+import { cn, formatShortDate } from '@/lib/format';
 import { useToast } from '@/components/ui/feedback';
 import { camKey, queueAutoSnapshot, refreshSnapshot, useCamOverride } from './cameraStore';
 import { TimeSyncBadge } from './badges';
@@ -20,6 +20,34 @@ export interface CamInfo {
   timeDiff?: number | null;
   deviceTime?: string | null;
   installed?: boolean;
+  recStart?: string | null;
+  recEnd?: string | null;
+  recDays?: number | null;
+  recCheckedAt?: string | null;
+}
+
+/** Rentang rekaman kamera di HDD DVR (hasil "Cek rekaman"). */
+function CamRecording({ cam }: { cam: CamInfo }) {
+  if (cam.recStart) {
+    const start = formatShortDate(cam.recStart);
+    const end = formatShortDate(cam.recEnd);
+    return (
+      <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted" title={`Rekaman tersedia dari ${start} s/d ${end}`}>
+        <CalendarDays className="size-3 shrink-0" />
+        <span className="truncate tabular-nums">
+          {start} → {end}
+        </span>
+        {!!cam.recDays && <span className="shrink-0 font-mono text-accent tabular-nums">{cam.recDays} hr</span>}
+      </div>
+    );
+  }
+  if (cam.recCheckedAt)
+    return (
+      <div className="flex items-center gap-1.5 text-[11px] text-warn" title={`Dicek ${cam.recCheckedAt}`}>
+        <CalendarDays className="size-3 shrink-0" /> Tidak ada rekaman
+      </div>
+    );
+  return null;
 }
 
 /* Satu IntersectionObserver bersama untuk ratusan kartu kamera (lebih ringan dari 1 observer per kartu). */
@@ -144,6 +172,7 @@ export const CameraCard = memo(function CameraCard({ cam, showDvr }: { cam: CamI
             {cam.dvrIp && <span className="shrink-0 font-mono text-[10.5px] text-muted">{cam.dvrIp}</span>}
           </div>
         )}
+        <CamRecording cam={cam} />
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
           {showDvr ? (
             <TimeSyncBadge diff={cam.timeDiff} compact />

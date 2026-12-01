@@ -249,6 +249,13 @@ if (!columnExists('dvr_devices', 'recording_start_at')) {
 if (!columnExists('dvr_devices', 'recording_end_at')) {
   db.exec(`ALTER TABLE dvr_devices ADD COLUMN recording_end_at TEXT`);
 }
+// Rentang rekaman per kamera (track = channel*100+1). Kolom di dvr_devices di atas
+// tetap dipakai sebagai ringkasan DVR (rekaman terawal s/d terakhir dari semua kamera).
+for (const [col, type] of [['recording_start_at', 'TEXT'], ['recording_end_at', 'TEXT'], ['retention_days', 'INTEGER'], ['retention_checked_at', 'TEXT']]) {
+  if (!columnExists('cameras', col)) {
+    db.exec(`ALTER TABLE cameras ADD COLUMN ${col} ${type}`);
+  }
+}
 // Menandai sejak kapan DVR/kamera/HDD mulai bermasalah (bukan sekadar status saat ini),
 // dipakai di Monitoring Masalah untuk menghitung "sudah berapa hari bermasalah".
 if (!columnExists('dvr_devices', 'offline_since')) {

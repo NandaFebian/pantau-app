@@ -2123,6 +2123,40 @@ async function searchRecordingTrack(dvr, trackId, startIso, endIso, maxResults =
   return extractAllTimeSpans(xml);
 }
 
+const toIsoSec = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+function retentionDaysBetween(startTime, endTime) {
+  const s = new Date(startTime);
+  const e = new Date(endTime);
+  if (isNaN(s.getTime()) || isNaN(e.getTime())) return 0;
+  return Math.max(1, Math.ceil((e.getTime() - s.getTime()) / 86400000));
+}
+
+// Rentang rekaman 1 track (1 kamera): span paling awal sejak 2018, lalu span terakhir
+// dalam 1 / 3 / 30 hari terakhir. null = tidak ada rekaman. Error request dilempar ke pemanggil.
+async function checkTrackRecordingRange(dvr, trackId, now) {
+  const futureIso = toIsoSec(new Date(now.getTime() + 86400000));
+  const first = await searchRecordingTrack(dvr, trackId, '2018-01-01T00:00:00Z', futureIso, 1);
+  if (!first.length) return null;
+
+  const start = first[0].startTime;
+  let end = first[0].endTime;
+  for (const daysBack of [1, 3, 30]) {
+    const recentIso = toIsoSec(new Date(now.getTime() - daysBack * 86400000));
+    try {
+      const spans = await searchRecordingTrack(dvr, trackId, recentIso, futureIso, 50);
+      if (spans.length > 0) {
+        const candidateEnd = spans[spans.length - 1].endTime;
+        if (new Date(candidateEnd) > new Date(end)) end = candidateEnd;
+        break;
+      }
+    } catch (_) {}
+  }
+  return { start, end, days: retentionDaysBetween(start, end) };
+}
+
+// Cek rentang rekaman tiap kamera terpasang pada 1 DVR, simpan per kamera di tabel cameras,
+// lalu simpan ringkasan DVR (rekaman terawal s/d terakhir dari semua kamera) di dvr_devices.
 async function checkDVRRecordingRange(dvr) {
   if (dvr.status !== 'online') {
     return { success: false, error: 'DVR sedang offline' };
@@ -2131,89 +2165,66 @@ async function checkDVRRecordingRange(dvr) {
     return { success: false, error: 'Protokol ONVIF tidak mendukung cek riwayat rekaman' };
   }
 
+  const cams = db.prepare('SELECT channel_no FROM cameras WHERE dvr_id = ? AND is_installed = 1 ORDER BY channel_no').all(dvr.id);
+  if (!cams.length) {
+    return { success: false, error: 'Tidak ada kamera terpasang pada DVR ini' };
+  }
+
   const now = new Date();
-  const futureIso = new Date(now.getTime() + 86400000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const startIso = '2018-01-01T00:00:00Z';
+  const saveCam = db.prepare(`
+    UPDATE cameras
+    SET recording_start_at = ?, recording_end_at = ?, retention_days = ?, retention_checked_at = datetime('now','localtime')
+    WHERE dvr_id = ? AND channel_no = ?
+  `);
 
-  // Prioritaskan track 101..401 + kamera yang sedang online di DB
-  const candidateSet = new Set([101, 201, 301, 401]);
-  const onlineCams = db.prepare("SELECT channel_no FROM cameras WHERE dvr_id = ? AND status = 'online' AND is_installed = 1 ORDER BY channel_no LIMIT 4").all(dvr.id);
-  for (const c of onlineCams) candidateSet.add(c.channel_no * 100 + 1);
-  const candidateTracks = Array.from(candidateSet);
-
-  let earliestStart = null;
-  let earliestEndFallback = null;
-  let tracksWithData = [];
-
-  // 1. Cari tanggal rekaman paling awal across candidate tracks
-  for (const trackId of candidateTracks) {
+  const results = [];
+  let unsupported = 0;
+  await runWithConcurrency(cams, 4, async (cam) => {
     try {
-      const spans = await searchRecordingTrack(dvr, trackId, startIso, futureIso, 1);
-      if (spans.length > 0) {
-        tracksWithData.push(trackId);
-        const sTime = new Date(spans[0].startTime);
-        if (!isNaN(sTime.getTime()) && (!earliestStart || sTime < new Date(earliestStart))) {
-          earliestStart = spans[0].startTime;
-          earliestEndFallback = spans[0].endTime;
-        }
-      }
+      const r = await checkTrackRecordingRange(dvr, cam.channel_no * 100 + 1, now);
+      saveCam.run(r ? r.start : null, r ? r.end : null, r ? r.days : 0, dvr.id, cam.channel_no);
+      results.push({ channel_no: cam.channel_no, hasRecording: !!r, recording_start_at: r?.start ?? null, recording_end_at: r?.end ?? null, retention_days: r?.days ?? 0 });
     } catch (e) {
-      if (trackId === candidateTracks[0] && e.response && (e.response.status === 404 || e.response.status === 501)) {
-        return { success: false, error: 'DVR tidak mendukung ContentMgmt/search' };
-      }
+      // Gagal request: data kamera lama dibiarkan, jangan ditimpa "tidak ada rekaman".
+      if (e.response && (e.response.status === 404 || e.response.status === 501)) unsupported++;
+      results.push({ channel_no: cam.channel_no, error: e.message });
     }
+  });
+  results.sort((a, b) => a.channel_no - b.channel_no);
+
+  if (unsupported === cams.length) {
+    return { success: false, error: 'DVR tidak mendukung ContentMgmt/search' };
+  }
+  const checked = results.filter((r) => !r.error);
+  if (!checked.length) {
+    return { success: false, error: 'Gagal cek rekaman semua kamera' };
   }
 
-  if (!earliestStart) {
-    db.prepare(`
-      UPDATE dvr_devices
-      SET recording_start_at = NULL, recording_end_at = NULL, retention_days = 0, retention_checked_at = datetime('now','localtime')
-      WHERE id = ?
-    `).run(dvr.id);
-    return { success: true, hasRecording: false, recording_start_at: null, recording_end_at: null, retention_days: 0 };
+  const withRec = checked.filter((r) => r.hasRecording);
+  let earliestStart = null;
+  let latestEnd = null;
+  for (const r of withRec) {
+    if (!earliestStart || new Date(r.recording_start_at) < new Date(earliestStart)) earliestStart = r.recording_start_at;
+    if (!latestEnd || new Date(r.recording_end_at) > new Date(latestEnd)) latestEnd = r.recording_end_at;
   }
-
-  // 2. Cari tanggal rekaman terbaru across all tracks yang punya data (cek 1 hari, lalu 3 hari, lalu 30 hari terakhir)
-  let latestTime = earliestEndFallback;
-  const lookbackWindows = [1, 3, 30];
-  for (const daysBack of lookbackWindows) {
-    const recentIso = new Date(now.getTime() - daysBack * 86400000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    let foundRecent = false;
-    for (const trackId of tracksWithData) {
-      try {
-        const recentSpans = await searchRecordingTrack(dvr, trackId, recentIso, futureIso, 50);
-        if (recentSpans.length > 0) {
-          const candidateEnd = recentSpans[recentSpans.length - 1].endTime;
-          if (!latestTime || new Date(candidateEnd) > new Date(latestTime)) {
-            latestTime = candidateEnd;
-          }
-          foundRecent = true;
-        }
-      } catch (_) {}
-    }
-    if (foundRecent) break;
-  }
-
-  const startDate = new Date(earliestStart);
-  const endDate = new Date(latestTime);
-  let retentionDays = 0;
-  if (!isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-    retentionDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / 86400000));
-  }
+  const retentionDays = earliestStart ? retentionDaysBetween(earliestStart, latestEnd) : 0;
 
   db.prepare(`
     UPDATE dvr_devices
     SET recording_start_at = ?, recording_end_at = ?, retention_days = ?, retention_checked_at = datetime('now','localtime')
     WHERE id = ?
-  `).run(earliestStart, latestTime, retentionDays, dvr.id);
+  `).run(earliestStart, latestEnd, retentionDays, dvr.id);
 
   return {
     success: true,
-    hasRecording: true,
+    hasRecording: withRec.length > 0,
     recording_start_at: earliestStart,
-    recording_end_at: latestTime,
+    recording_end_at: latestEnd,
     retention_days: retentionDays,
-    track: tracksWithData[0]
+    cameras_total: cams.length,
+    cameras_with_recording: withRec.length,
+    cameras_failed: results.length - checked.length,
+    cameras: results
   };
 }
 
