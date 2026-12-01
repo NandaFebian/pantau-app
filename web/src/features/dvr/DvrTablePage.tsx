@@ -463,7 +463,9 @@ function DvrRow({
 function DvrCameras({ dvr, onSync }: { dvr: Dvr; onSync: () => void }) {
   const toast = useFeedback().toast;
   const qc = useQueryClient();
-  const { data: cams, isLoading, error } = useQuery({ queryKey: qk.cameras(dvr.id), queryFn: () => api<Cam[]>(`/api/dvr/${dvr.id}/cameras`) });
+  const { data: allCams, isLoading, error } = useQuery({ queryKey: qk.cameras(dvr.id), queryFn: () => api<Cam[]>(`/api/dvr/${dvr.id}/cameras`) });
+  // Endpoint mengembalikan semua channel (form edit butuh semuanya); di sini hanya yang dicentang terpasang.
+  const cams = allCams?.filter((c) => c.is_installed);
   const [busy, setBusy] = useState(false);
 
   const refreshAll = async () => {
