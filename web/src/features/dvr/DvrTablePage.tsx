@@ -1,9 +1,12 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarDays,
   Camera,
   ChevronRight,
+  ChevronsUpDown,
   Clock,
   Globe,
   MoreHorizontal,
@@ -27,7 +30,7 @@ import { api } from '@/lib/api';
 import { qk, useBackgroundJob, useDvrs, useLocations, useRefreshDvrData, useRegions, useStorageAll, useTimeStatus } from '@/lib/queries';
 import { cn, formatShortDate } from '@/lib/format';
 import type { Camera as Cam, Disk, Dvr, JobStatus } from '@/lib/types';
-import { FLAT_MODES, SORT_OPTIONS, sortDvrs, type SortMode } from './sorting';
+import { SORT_OPTIONS, nextSort, parseCol, sortDvrs, sortLabel, type ColKey, type SortMode } from './sorting';
 import { DvrFormModal } from './DvrFormModal';
 import { DvrUsersModal } from './DvrUsersModal';
 import { BulkNtpModal } from './BulkNtpModal';
@@ -140,7 +143,7 @@ export function DvrTablePage() {
   }, [dvrs, query]);
 
   const groups = useMemo(() => {
-    if (FLAT_MODES.includes(sort)) return [{ key: SORT_OPTIONS.find((o) => o.value === sort)!.label, flat: true, list: sortDvrs(filtered, sort, storage) }];
+    if (sort !== 'default') return [{ key: sortLabel(sort), flat: true, list: sortDvrs(filtered, sort, storage) }];
     const m = new Map<string, Dvr[]>();
     filtered.forEach((d) => {
       const k = d.location || 'Tanpa lokasi';
@@ -208,6 +211,7 @@ export function DvrTablePage() {
               {o.label}
             </option>
           ))}
+          {!SORT_OPTIONS.some((o) => o.value === sort) && <option value={sort}>{sortLabel(sort)}</option>}
         </select>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canManage && (
@@ -296,50 +300,42 @@ export function DvrTablePage() {
                 </span>
               }
             >
-              <div className="overflow-x-auto">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th className="w-8" />
-                      <th>DVR</th>
-                      <th>Alamat</th>
-                      <th>Protokol</th>
-                      <th>Kamera</th>
-                      <th>Status</th>
-                      <th>
-                        <button className="cursor-pointer uppercase hover:text-ink" onClick={() => setSort(sort === 'time-asc' ? 'time-desc' : 'time-asc')}>
-                          Waktu {sort === 'time-asc' ? '▲' : sort === 'time-desc' ? '▼' : '↕'}
-                        </button>
-                      </th>
-                      <th>HDD</th>
-                      <th>Rekaman</th>
-                      <th className="right-0 z-[2]" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {g.list.map((d) => (
-                      <Fragment key={d.id}>
-                        <DvrRow
-                          d={d}
-                          disks={storage[d.id] || []}
-                          open={expanded.has(d.id)}
-                          onToggle={() => toggle(d.id)}
-                          onSync={() => syncTime(d)}
-                          onCheckRec={() => checkRec(d)}
-                          menu={menuFor(d)}
-                        />
-                        {expanded.has(d.id) && (
-                          <tr>
-                            <td colSpan={10} className="!bg-surface-2 !p-0">
-                              <DvrCameras dvr={d} onSync={() => syncTime(d)} />
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th className="w-8" />
+                    {COLUMNS.map(([key, label]) => (
+                      <SortTh key={key} col={key} sort={sort} onSort={(k) => setSort((s) => nextSort(s, k))}>
+                        {label}
+                      </SortTh>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                    <th className="w-12" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.list.map((d) => (
+                    <Fragment key={d.id}>
+                      <DvrRow
+                        d={d}
+                        disks={storage[d.id] || []}
+                        open={expanded.has(d.id)}
+                        showLocation={g.flat}
+                        onToggle={() => toggle(d.id)}
+                        onSync={() => syncTime(d)}
+                        onCheckRec={() => checkRec(d)}
+                        menu={menuFor(d)}
+                      />
+                      {expanded.has(d.id) && (
+                        <tr>
+                          <td colSpan={COLUMNS.length + 2} className="!bg-surface-2 !p-0">
+                            <DvrCameras dvr={d} onSync={() => syncTime(d)} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
             </Panel>
           );
         })
@@ -353,10 +349,41 @@ export function DvrTablePage() {
   );
 }
 
+/** Kolom data, urut sesuai tampilan; semua bisa diurutkan. */
+const COLUMNS: Array<[ColKey, string]> = [
+  ['name', 'DVR'],
+  ['address', 'Alamat'],
+  ['cameras', 'Kamera'],
+  ['status', 'Status'],
+  ['time', 'Waktu'],
+  ['hdd', 'HDD'],
+  ['recording', 'Rekaman'],
+];
+
+function SortTh({ col, sort, onSort, children }: { col: ColKey; sort: SortMode; onSort: (k: ColKey) => void; children: string }) {
+  const cur = parseCol(sort);
+  const dir = cur?.key === col ? cur.dir : null;
+  const Icon = dir === 'asc' ? ArrowUp : dir === 'desc' ? ArrowDown : ChevronsUpDown;
+  return (
+    <th aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
+      <button
+        type="button"
+        onClick={() => onSort(col)}
+        title={`Urutkan berdasarkan ${children.toLowerCase()}`}
+        className={cn('group inline-flex cursor-pointer items-center gap-1 uppercase hover:text-ink', dir && 'text-accent')}
+      >
+        {children}
+        <Icon className={cn('size-3', !dir && 'opacity-40 group-hover:opacity-100')} />
+      </button>
+    </th>
+  );
+}
+
 function DvrRow({
   d,
   disks,
   open,
+  showLocation,
   onToggle,
   onSync,
   onCheckRec,
@@ -365,6 +392,7 @@ function DvrRow({
   d: Dvr;
   disks: Disk[];
   open: boolean;
+  showLocation: boolean;
   onToggle: () => void;
   onSync: () => void;
   onCheckRec: () => void;
@@ -380,8 +408,9 @@ function DvrRow({
           <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
         </button>
       </td>
-      <td className="min-w-[200px] cursor-pointer" onClick={onToggle}>
+      <td className="min-w-40 cursor-pointer wrap-break-word" onClick={onToggle}>
         <div className="font-medium">{d.name}</div>
+        {showLocation && <div className="mt-0.5 text-[11.5px] text-muted">{d.location || 'Tanpa lokasi'}</div>}
         {(d.model || d.serial_number) && (
           <div className="mt-0.5 max-w-[240px] truncate font-mono text-[10.5px] text-muted" title={`${d.model || ''} ${d.serial_number || ''}`}>
             {d.model}
@@ -391,11 +420,13 @@ function DvrRow({
         )}
         {d.notes && <div className="mt-1 max-w-[260px] text-[11.5px] text-warn">{d.notes}</div>}
       </td>
-      <td className="font-mono text-[12px] whitespace-nowrap text-ink-2">
-        {d.ip_address}:{d.port}
-      </td>
       <td>
-        <ProtocolBadge protocol={d.protocol} />
+        <div className="font-mono text-[12px] whitespace-nowrap text-ink-2">
+          {d.ip_address}:{d.port}
+        </div>
+        <div className="mt-1">
+          <ProtocolBadge protocol={d.protocol} />
+        </div>
       </td>
       <td className="whitespace-nowrap">
         <button onClick={onToggle} className="cursor-pointer font-mono text-[12.5px] tabular-nums hover:underline">
@@ -416,7 +447,7 @@ function DvrRow({
       <td>
         <RecordingBadge dvr={d} onCheck={onCheckRec} />
       </td>
-      <td className="sticky right-0 bg-surface text-right shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.5)]">
+      <td className="text-right">
         <Menu
           items={menu}
           trigger={({ onClick, open: o }) => (
