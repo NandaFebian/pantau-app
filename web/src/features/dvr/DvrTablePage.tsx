@@ -307,6 +307,7 @@ export function DvrTablePage() {
                   {g.flat ? `${g.list.length} DVR` : `${online}/${g.list.length} DVR online · ${camsOn}/${cams} kamera`}
                 </span>
               }
+              bodyClassName="overflow-x-auto"
             >
               <table className="data-table [&_td]:px-2.5 [&_th]:px-2.5">
                 <thead>
