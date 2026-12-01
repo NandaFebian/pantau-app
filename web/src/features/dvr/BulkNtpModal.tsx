@@ -94,12 +94,12 @@ function PushTab({ regions, onDone }: { regions: Region[]; onDone: () => void })
           </Field>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3">
-          <select className="field !w-auto" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <select className="field w-auto!" value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="all">Semua DVR aktif</option>
             <option value="online">Hanya DVR online</option>
             <option value="offline">Hanya DVR offline (masuk retry)</option>
           </select>
-          <select className="field !w-auto" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+          <select className="field w-auto!" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
             <option value="">Semua wilayah</option>
             {regions.map((r) => (
               <option key={r.id} value={r.id}>
@@ -132,7 +132,7 @@ function PushTab({ regions, onDone }: { regions: Region[]; onDone: () => void })
         </div>
       )}
 
-      <div className="mt-3 max-h-[340px] overflow-auto rounded-lg border border-line">
+      <div className="mt-3 max-h-85 overflow-auto rounded-lg border border-line">
         {!st?.results?.length ? (
           <Empty>Klik “Push ke DVR sekarang” untuk memulai bulk push konfigurasi NTP & zona waktu.</Empty>
         ) : (
@@ -215,7 +215,7 @@ function RetryTab({ onDone }: { onDone: () => void }) {
           Proses retry sekarang
         </Button>
       </div>
-      <div className="max-h-[400px] overflow-auto rounded-lg border border-line">
+      <div className="max-h-100 overflow-auto rounded-lg border border-line">
         {isLoading ? (
           <Loading />
         ) : error ? (
@@ -281,7 +281,7 @@ function AuditTab() {
           Muat ulang
         </Button>
       </div>
-      <div className="max-h-[400px] overflow-auto rounded-lg border border-line">
+      <div className="max-h-100 overflow-auto rounded-lg border border-line">
         {isLoading ? (
           <Loading />
         ) : error ? (

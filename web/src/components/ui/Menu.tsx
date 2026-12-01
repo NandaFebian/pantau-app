@@ -65,7 +65,7 @@ export function Menu({ trigger, items, align = 'end' }: { trigger: (p: { onClick
             ref={menuRef}
             role="menu"
             style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
-            className="animate-pop fixed z-[60] min-w-[210px] rounded-lg bg-surface p-1 shadow-pop"
+            className="animate-pop fixed z-60 min-w-[210px] rounded-lg bg-surface p-1 shadow-pop"
           >
             {cleaned.map((it, i) =>
               it === 'sep' ? (

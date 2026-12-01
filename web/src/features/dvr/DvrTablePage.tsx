@@ -201,11 +201,11 @@ export function DvrTablePage() {
     <Page>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-[320px]">
+        <div className="relative min-w-55 flex-1 sm:max-w-[320px]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-          <input className="field !pl-8" placeholder="Cari nama DVR, IP, lokasi…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="field pl-8!" placeholder="Cari nama DVR, IP, lokasi…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <select className="field !w-auto" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+        <select className="field w-auto!" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
           <option value="">Semua wilayah</option>
           {regions.map((r) => (
             <option key={r.id} value={r.id}>
@@ -213,7 +213,7 @@ export function DvrTablePage() {
             </option>
           ))}
         </select>
-        <select className="field !w-auto" value={sort} onChange={(e) => setSort(e.target.value as SortMode)}>
+        <select className="field w-auto!" value={sort} onChange={(e) => setSort(e.target.value as SortMode)}>
           {SORT_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -269,13 +269,13 @@ export function DvrTablePage() {
         )}
         <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]" title="Selisih jam DVR terhadap server (ambang 5 menit)">
           <span className="flex items-center gap-1.5">
-            <span className="led led-ok !size-1.5" /> Sinkron <b className="font-mono font-medium">{ts.synced}</b>
+            <span className="led led-ok size-1.5!" /> Sinkron <b className="font-mono font-medium">{ts.synced}</b>
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="led led-warn !size-1.5" /> Selisih &gt;5 mnt <b className="font-mono font-medium">{ts.drift}</b>
+            <span className="led led-warn size-1.5!" /> Selisih &gt;5 mnt <b className="font-mono font-medium">{ts.drift}</b>
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="led led-idle !size-1.5" /> Belum dicek <b className="font-mono font-medium">{ts.unknown}</b>
+            <span className="led led-idle size-1.5!" /> Belum dicek <b className="font-mono font-medium">{ts.unknown}</b>
           </span>
           {tsAt > 0 && <span className="font-mono text-[11px] text-faint">{new Date(tsAt).toLocaleTimeString('id-ID')}</span>}
         </div>
@@ -335,7 +335,7 @@ export function DvrTablePage() {
                       />
                       {expanded.has(d.id) && (
                         <tr>
-                          <td colSpan={COLUMNS.length + 2} className="!bg-surface-2 !p-0">
+                          <td colSpan={COLUMNS.length + 2} className="bg-surface-2! p-0!">
                             <DvrCameras dvr={d} onSync={() => syncTime(d)} />
                           </td>
                         </tr>
@@ -421,8 +421,8 @@ function DvrRow({
   const online = d.online_cameras || 0;
   const camTone = installed && online === installed ? 'text-ok' : online === 0 ? 'text-bad' : 'text-warn';
   return (
-    <tr className={cn(open && '[&>td]:!bg-surface-2')}>
-      <td className="!pr-0">
+    <tr className={cn(open && '[&>td]:bg-surface-2!')}>
+      <td className="pr-0!">
         <button onClick={onToggle} className="grid size-6 cursor-pointer place-items-center rounded text-muted hover:bg-surface-3 hover:text-ink" title="Thumbnail kamera">
           <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
         </button>
@@ -431,13 +431,13 @@ function DvrRow({
         <div className="font-medium">{d.name}</div>
         {showLocation && <div className="mt-0.5 text-[11.5px] text-muted">{d.location || 'Tanpa lokasi'}</div>}
         {(d.model || d.serial_number) && (
-          <div className="mt-0.5 max-w-[240px] truncate font-mono text-[10.5px] text-muted" title={`${d.model || ''} ${d.serial_number || ''}`}>
+          <div className="mt-0.5 max-w-60 truncate font-mono text-[10.5px] text-muted" title={`${d.model || ''} ${d.serial_number || ''}`}>
             {d.model}
             {d.model && d.serial_number && ' · '}
             {d.serial_number && `SN ${d.serial_number}`}
           </div>
         )}
-        {d.notes && <div className="mt-1 max-w-[260px] text-[11.5px] text-warn">{d.notes}</div>}
+        {d.notes && <div className="mt-1 max-w-65 text-[11.5px] text-warn">{d.notes}</div>}
         <div className="mt-1 flex flex-wrap items-center gap-1.5 lg:hidden">
           <span className="font-mono text-[11px] text-ink-2">
             {d.ip_address}:{d.port}

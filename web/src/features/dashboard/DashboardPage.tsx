@@ -18,7 +18,7 @@ export function DashboardPage() {
     <Page>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[12px] text-muted">
-          <span className="led led-ok led-pulse !size-1.5" />
+          <span className="led led-ok led-pulse size-1.5!" />
           Ping otomatis tiap 5 menit · tampilan diperbarui tiap menit · terakhir
           <span className="font-mono text-ink-2">{new Date(dataUpdatedAt).toLocaleTimeString('id-ID')}</span>
         </div>
@@ -54,7 +54,7 @@ export function DashboardPage() {
       <OfflineDvrPanel s={s} />
       <OfflineCamPanel s={s} />
 
-      <Panel title="Aktivitas terbaru" bodyClassName="max-h-[360px] overflow-y-auto">
+      <Panel title="Aktivitas terbaru" bodyClassName="max-h-90 overflow-y-auto">
         {!s.recentLogs.length ? (
           <Empty>Belum ada aktivitas</Empty>
         ) : (
@@ -97,7 +97,7 @@ function FleetCard({ label, total, segments }: { label: string; total: number; s
         </div>
         <div className="text-right">
           <div className={cn('font-mono text-[22px] font-medium tabular-nums', pct >= 95 ? 'text-ok' : pct >= 80 ? 'text-warn' : 'text-bad')}>{pct}%</div>
-          <div className="eyebrow mt-0.5 !text-[9.5px]">ketersediaan</div>
+          <div className="eyebrow mt-0.5 text-[9.5px]!">ketersediaan</div>
         </div>
       </div>
       <div className="mt-4 flex h-2 gap-[2px] overflow-hidden rounded-full bg-surface-3">
@@ -359,7 +359,7 @@ function OfflineDvrPanel({ s }: { s: Stats }) {
                   <td className="text-[12px] text-muted" title={d.last_check || ''}>
                     {d.last_check ? `${timeSince(d.last_check)} lalu` : 'Belum pernah'}
                   </td>
-                  <td className="max-w-[260px] text-[12px] text-muted">{d.notes || '–'}</td>
+                  <td className="max-w-65 text-[12px] text-muted">{d.notes || '–'}</td>
                   <td className="text-right">
                     <Button size="xs" icon={<RefreshCw className="size-3" />} loading={pinging === d.id} onClick={() => pingOne(d.id)}>
                       Ping
@@ -410,7 +410,7 @@ function OfflineCamPanel({ s }: { s: Stats }) {
       {!rows.length ? (
         <Empty tone="ok">{mode === 'loss' ? 'Tidak ada kamera loss pada DVR yang online' : 'Semua kamera online'}</Empty>
       ) : (
-        <div className="max-h-[560px] overflow-auto">
+        <div className="max-h-140 overflow-auto">
           <table className="data-table">
             <thead>
               <tr>
@@ -429,13 +429,13 @@ function OfflineCamPanel({ s }: { s: Stats }) {
                   <tr key={`${c.dvr_id}-${c.channel_no}`}>
                     {first && (
                       <>
-                        <td rowSpan={spans.get(c.dvr_id)} className="border-r border-line !align-top">
+                        <td rowSpan={spans.get(c.dvr_id)} className="border-r border-line align-top!">
                           <div className="font-medium">{c.dvr_name}</div>
                           <div className="mt-1">
                             <Badge tone={c.dvr_status === 'offline' ? 'bad' : 'ok'}>DVR {c.dvr_status === 'offline' ? 'offline' : 'online'}</Badge>
                           </div>
                         </td>
-                        <td rowSpan={spans.get(c.dvr_id)} className="border-r border-line !align-top text-[12px] text-muted">
+                        <td rowSpan={spans.get(c.dvr_id)} className="border-r border-line align-top! text-[12px] text-muted">
                           {c.dvr_location || '-'}
                         </td>
                       </>

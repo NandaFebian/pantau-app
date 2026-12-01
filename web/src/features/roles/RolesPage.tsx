@@ -70,9 +70,9 @@ export function RolesPage() {
                 <tr>
                   <th>Role</th>
                   <th>Deskripsi</th>
-                  <th className="!text-center">Kelola DVR</th>
-                  <th className="!text-center">Kelola user</th>
-                  <th className="!text-center">Kelola lokasi</th>
+                  <th className="text-center!">Kelola DVR</th>
+                  <th className="text-center!">Kelola user</th>
+                  <th className="text-center!">Kelola lokasi</th>
                   <th>Akses lokasi</th>
                   <th />
                 </tr>
@@ -87,7 +87,7 @@ export function RolesPage() {
                       </div>
                       <div className="font-mono text-[11px] text-muted">{r.key}</div>
                     </td>
-                    <td className="max-w-[320px] text-[12.5px] text-ink-2">{r.description || '–'}</td>
+                    <td className="max-w-80 text-[12.5px] text-ink-2">{r.description || '–'}</td>
                     <td>
                       <div className="flex justify-center">
                         <Yes v={r.can_manage_dvr} />

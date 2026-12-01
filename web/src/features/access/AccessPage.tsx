@@ -86,7 +86,7 @@ export function AccessPage() {
         subtitle="Centang DVR yang boleh diakses user. Superadmin selalu memiliki akses penuh."
         actions={
           <>
-            <select className="field !w-auto min-w-[240px]" value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <select className="field w-auto! min-w-60" value={userId} onChange={(e) => setUserId(e.target.value)}>
               <option value="">— Pilih user —</option>
               {users
                 .filter((u) => u.role !== 'superadmin')
@@ -111,9 +111,9 @@ export function AccessPage() {
         ) : (
           <>
             <div className="border-b border-line px-4 py-2.5">
-              <div className="relative max-w-[320px]">
+              <div className="relative max-w-80">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-                <input className="field !pl-8" placeholder="Filter DVR…" value={q} onChange={(e) => setQ(e.target.value)} />
+                <input className="field pl-8!" placeholder="Filter DVR…" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
             </div>
             <div className="max-h-[calc(100vh-260px)] overflow-auto">
@@ -123,7 +123,7 @@ export function AccessPage() {
                     <th>DVR</th>
                     <th>Lokasi</th>
                     {(['access', 'view', 'playback', 'ptz'] as const).map((k) => (
-                      <th key={k} className="!text-center">
+                      <th key={k} className="text-center!">
                         {{ access: 'Akses', view: 'Live', playback: 'Playback', ptz: 'PTZ' }[k]}
                       </th>
                     ))}
@@ -135,7 +135,7 @@ export function AccessPage() {
                     if (!p) return null;
                     const dirty = changed.includes(d.id);
                     return (
-                      <tr key={d.id} className={cn(dirty && '[&>td]:!bg-accent-soft')}>
+                      <tr key={d.id} className={cn(dirty && '[&>td]:bg-accent-soft!')}>
                         <td>
                           <div className="font-medium">{d.name}</div>
                           <div className="font-mono text-[11px] text-muted">{d.ip_address}</div>

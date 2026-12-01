@@ -104,9 +104,9 @@ export function LivePage() {
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5 lg:px-6">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-          <input className="field !w-[160px] !pl-8" placeholder="Cari nama / IP…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="field w-40! pl-8!" placeholder="Cari nama / IP…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <select className="field !w-auto" value={region} onChange={(e) => setRegion(e.target.value)}>
+        <select className="field w-auto!" value={region} onChange={(e) => setRegion(e.target.value)}>
           <option value="">Semua wilayah</option>
           {regions.map(([v, n]) => (
             <option key={v} value={v}>
@@ -114,12 +114,12 @@ export function LivePage() {
             </option>
           ))}
         </select>
-        <select className="field !w-auto" value={dvrStatus} onChange={(e) => setDvrStatus(e.target.value)}>
+        <select className="field w-auto!" value={dvrStatus} onChange={(e) => setDvrStatus(e.target.value)}>
           <option value="">Semua status</option>
           <option value="online">Online</option>
           <option value="offline">Offline</option>
         </select>
-        <select className="field !w-auto max-w-[320px] min-w-[220px] font-medium" value={dvrId ?? ''} onChange={(e) => setDvrId(parseInt(e.target.value) || null)}>
+        <select className="field w-auto! max-w-80 min-w-55 font-medium" value={dvrId ?? ''} onChange={(e) => setDvrId(parseInt(e.target.value) || null)}>
           {!options.length && <option value="">(Tidak ada DVR yang cocok)</option>}
           {options.map((d) => (
             <option key={d.id} value={d.id}>
@@ -139,7 +139,7 @@ export function LivePage() {
           options={['1', '2', '3', '4', '6'].map((c) => ({ value: c, label: <span className="font-mono">{c}×</span> }))}
         />
         {mode === 'snapshot' && (
-          <select className="field !h-[30px] !w-auto !py-0 !text-[12px]" value={interval} onChange={(e) => setIntervalMs(parseInt(e.target.value))} title="Interval refresh">
+          <select className="field h-[30px]! w-auto! py-0! text-[12px]!" value={interval} onChange={(e) => setIntervalMs(parseInt(e.target.value))} title="Interval refresh">
             {[1500, 2000, 3000, 5000, 10000].map((ms) => (
               <option key={ms} value={ms}>
                 {ms / 1000} detik
@@ -216,19 +216,19 @@ const LiveTile = memo(function LiveTile({ dvrId, cam, mode, active, tick, onOpen
           onError={onError}
           className={cn('absolute inset-0 size-full object-cover transition-opacity', src && loaded ? 'opacity-100' : 'opacity-0')}
         />
-        <span className="absolute top-2 left-2 z-[2] rounded bg-black/60 px-1.5 py-px font-mono text-[10.5px] tracking-wider text-white/90">CH {String(cam.channel_no).padStart(2, '0')}</span>
+        <span className="absolute top-2 left-2 z-2 rounded bg-black/60 px-1.5 py-px font-mono text-[10.5px] tracking-wider text-white/90">CH {String(cam.channel_no).padStart(2, '0')}</span>
         {mode === 'stream' && online && active && (
-          <span className="absolute top-2 right-2 z-[2] flex items-center gap-1 rounded bg-bad px-1.5 py-px font-mono text-[9.5px] font-semibold tracking-wider text-white">
+          <span className="absolute top-2 right-2 z-2 flex items-center gap-1 rounded bg-bad px-1.5 py-px font-mono text-[9.5px] font-semibold tracking-wider text-white">
             <span className="led-pulse size-1.5 rounded-full bg-white" /> LIVE
           </span>
         )}
-        {!online && <span className="absolute inset-0 z-[1] grid place-items-center font-mono text-[11px] tracking-widest text-white/40">NO SIGNAL</span>}
+        {!online && <span className="absolute inset-0 z-1 grid place-items-center font-mono text-[11px] tracking-widest text-white/40">NO SIGNAL</span>}
       </div>
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
         <span className="truncate text-[12px] font-medium" title={cam.name}>
           {cam.name}
         </span>
-        <span className={cn('led !size-1.5', online ? 'led-ok' : 'led-bad')} />
+        <span className={cn('led size-1.5!', online ? 'led-ok' : 'led-bad')} />
       </div>
     </button>
   );
@@ -304,7 +304,7 @@ function LiveLightbox({ dvrId, cam, mode, active, tick, onClose, container }: { 
   // Portal ke container live (bukan body) supaya tetap tampil saat mode layar penuh
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="animate-pop flex w-full max-w-[1200px] flex-col overflow-hidden rounded-xl bg-surface shadow-pop">
+      <div className="animate-pop flex w-full max-w-300 flex-col overflow-hidden rounded-xl bg-surface shadow-pop">
         <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
           <span className={cn('led', active ? 'led-bad led-pulse' : 'led-idle')} />
           <span className="font-semibold">{cam.name}</span>

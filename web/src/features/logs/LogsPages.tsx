@@ -35,7 +35,7 @@ export function ActivityLogPage() {
           <>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-              <input className="field !w-[220px] !pl-8" placeholder="Filter user, aksi, detail…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="field w-55! pl-8!" placeholder="Filter user, aksi, detail…" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
             <Button icon={<RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />} onClick={() => refetch()}>
               Muat ulang
@@ -64,7 +64,7 @@ export function ActivityLogPage() {
                     <td className="font-mono text-[11.5px] whitespace-nowrap text-muted">{l.created_at}</td>
                     <td className="font-medium">{l.username || 'System'}</td>
                     <td>
-                      <Badge tone={ACTION_TONE[l.action] || 'neutral'} className="font-mono !text-[10.5px]">
+                      <Badge tone={ACTION_TONE[l.action] || 'neutral'} className="font-mono text-[10.5px]!">
                         {l.action}
                       </Badge>
                     </td>

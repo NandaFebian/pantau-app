@@ -91,7 +91,7 @@ export function LayoutPdfPage() {
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2.5 lg:px-6">
         <HardDrive className="size-4 text-muted" />
         <span className="font-mono text-[11.5px] text-muted">QNAP · LAYOUT STORE</span>
-        <select className="field !w-auto min-w-[180px]" value={share} onChange={(e) => (setShare(e.target.value), open(''))} disabled={!shares.data?.shares?.length}>
+        <select className="field w-auto! min-w-45" value={share} onChange={(e) => (setShare(e.target.value), open(''))} disabled={!shares.data?.shares?.length}>
           {shares.isLoading && <option>Memuat share…</option>}
           {shares.error && <option>Gagal koneksi QNAP</option>}
           {shares.data?.shares?.map((s) => (
@@ -121,7 +121,7 @@ export function LayoutPdfPage() {
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Browser file */}
-        <div className="flex min-h-[260px] flex-col border-line md:w-[360px] md:shrink-0 md:border-r">
+        <div className="flex min-h-65 flex-col border-line md:w-[360px] md:shrink-0 md:border-r">
           <nav className="flex flex-wrap items-center gap-0.5 border-b border-line px-3 py-2 text-[12px]">
             <button className="cursor-pointer rounded px-1.5 py-0.5 font-medium hover:bg-surface-2" onClick={() => open('')}>
               {share || 'Root'}
@@ -181,7 +181,7 @@ export function LayoutPdfPage() {
         </div>
 
         {/* Pembaca PDF */}
-        <div className="flex min-h-[520px] min-w-0 flex-1 flex-col bg-feed">
+        <div className="flex min-h-130 min-w-0 flex-1 flex-col bg-feed">
           <div className="flex items-center gap-2 border-b border-line bg-surface px-4 py-2">
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{selected || <span className="text-muted">Pilih file PDF untuk membaca layout CCTV</span>}</span>
             {selected && (

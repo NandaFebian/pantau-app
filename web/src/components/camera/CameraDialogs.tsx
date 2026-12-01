@@ -82,7 +82,7 @@ function PreviewModal({ cam, onClose, onEdit }: { cam: CamInfo; onClose: () => v
       <div className="viewfinder feed-noise relative aspect-video overflow-hidden rounded-lg">
         <img src={src} alt={name} className="absolute inset-0 size-full object-contain" />
         {ov?.loading && (
-          <div className="absolute inset-0 z-[3] flex items-center justify-center gap-2 bg-black/55 text-[13px] text-white">
+          <div className="absolute inset-0 z-3 flex items-center justify-center gap-2 bg-black/55 text-[13px] text-white">
             <Loader2 className="size-4 animate-spin" /> Mengambil snapshot terbaru…
           </div>
         )}

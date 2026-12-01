@@ -75,14 +75,14 @@ export function StatusBadge({ status, labels }: { status?: string | null; labels
   if (status === 'online')
     return (
       <Badge tone="ok">
-        <span className="led led-ok !size-1.5 !shadow-none" />
+        <span className="led led-ok size-1.5! shadow-none!" />
         {on}
       </Badge>
     );
   if (status === 'offline')
     return (
       <Badge tone="bad">
-        <span className="led led-bad !size-1.5 !shadow-none" />
+        <span className="led led-bad size-1.5! shadow-none!" />
         {off}
       </Badge>
     );

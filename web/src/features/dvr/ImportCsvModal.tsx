@@ -192,8 +192,8 @@ export function ImportCsvModal({ onClose, onImported }: { onClose: () => void; o
             </span>
             <span className="text-[11.5px] text-muted">Baris merah memiliki masalah dan tidak akan diimport</span>
           </div>
-          <div className="max-h-[340px] overflow-auto rounded-lg border border-line">
-            <table className="data-table min-w-[760px] text-[12px]">
+          <div className="max-h-85 overflow-auto rounded-lg border border-line">
+            <table className="data-table min-w-190 text-[12px]">
               <thead>
                 <tr>
                   <th>#</th>
@@ -210,7 +210,7 @@ export function ImportCsvModal({ onClose, onImported }: { onClose: () => void; o
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.rowNum} className={cn(r.errors.length && '[&>td]:!bg-bad-soft')}>
+                  <tr key={r.rowNum} className={cn(r.errors.length && '[&>td]:bg-bad-soft!')}>
                     <td className="font-mono text-muted">{r.rowNum}</td>
                     <td>{r.name || <i className="text-faint">kosong</i>}</td>
                     <td className="font-mono">{r.ip || <i className="text-faint">kosong</i>}</td>

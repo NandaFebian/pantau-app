@@ -171,7 +171,7 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
             <span className="font-mono text-[11px] text-muted">
               {installedCount}/{f.channel_count} terpasang
             </span>
-            <select className="field !h-7 !w-auto !py-0 !text-[12px]" value={f.channel_count} onChange={(e) => changeCount(parseInt(e.target.value))}>
+            <select className="field h-7! w-auto! py-0! text-[12px]!" value={f.channel_count} onChange={(e) => changeCount(parseInt(e.target.value))}>
               {[4, 8, 16, 32].map((n) => (
                 <option key={n} value={n}>
                   {n} channel
@@ -187,7 +187,7 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
               </Button>
             </div>
           </div>
-          <div className="grid max-h-[240px] grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-1.5 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
+          <div className="grid max-h-60 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-1.5 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
             {range(f.channel_count).map((ch) => {
               const c = channels[ch] || { on: false, name: `Kamera ${ch}` };
               return (
@@ -197,7 +197,7 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
                     CH{String(ch).padStart(2, '0')}
                   </label>
                   <input
-                    className="field !py-1 !text-[12px]"
+                    className="field py-1! text-[12px]!"
                     disabled={!c.on}
                     value={c.name}
                     placeholder={`Kamera ${ch}`}
@@ -216,7 +216,7 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
         </div>
 
         <Field label="Catatan (opsional)" className="mt-4">
-          <textarea className="field min-h-[72px] resize-y" value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Contoh: DVR legacy tidak support API — monitor manual." />
+          <textarea className="field min-h-18 resize-y" value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Contoh: DVR legacy tidak support API — monitor manual." />
         </Field>
       </Modal>
       {addLoc && <AddLocationModal onClose={() => setAddLoc(false)} onCreated={(n) => set('location', n)} />}

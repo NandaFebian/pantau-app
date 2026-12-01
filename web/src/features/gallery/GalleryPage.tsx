@@ -52,11 +52,11 @@ export function GalleryPage() {
   return (
     <Page>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-[320px]">
+        <div className="relative min-w-55 flex-1 sm:max-w-[320px]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
-          <input className="field !pl-8" placeholder="Cari kamera, DVR, IP, lokasi…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="field pl-8!" placeholder="Cari kamera, DVR, IP, lokasi…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <select className="field !w-auto" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+        <select className="field w-auto!" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
           <option value="">Semua wilayah</option>
           {regions.map((r) => (
             <option key={r.id} value={r.id}>
@@ -69,8 +69,8 @@ export function GalleryPage() {
           onChange={setStatus}
           options={[
             { value: 'all', label: 'Semua' },
-            { value: 'online', label: <><span className="led led-ok !size-1.5 !shadow-none" /> Online</> },
-            { value: 'offline', label: <><span className="led led-bad !size-1.5 !shadow-none" /> Offline</> },
+            { value: 'online', label: <><span className="led led-ok size-1.5! shadow-none!" /> Online</> },
+            { value: 'offline', label: <><span className="led led-bad size-1.5! shadow-none!" /> Offline</> },
           ]}
         />
         <div className="ml-auto flex items-center gap-3">

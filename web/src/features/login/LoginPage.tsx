@@ -30,13 +30,13 @@ export function LoginPage() {
   return (
     <div className="relative flex min-h-full items-center justify-center overflow-hidden p-6">
       <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-60" />
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-accent/10 blur-[120px]" />
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-105 w-180 -translate-x-1/2 rounded-full bg-accent/10 blur-[120px]" />
 
-      <form onSubmit={submit} className="animate-pop relative w-full max-w-[380px]">
+      <form onSubmit={submit} className="animate-pop relative w-full max-w-95">
         <div className="mb-7 flex items-center gap-3">
           <div className="relative grid size-11 place-items-center rounded-xl border border-line-strong bg-surface">
             <span className="size-4 rounded-full border-[2.5px] border-ok" />
-            <span className="led led-ok led-pulse absolute top-1.5 right-1.5 !size-1.5" />
+            <span className="led led-ok led-pulse absolute top-1.5 right-1.5 size-1.5!" />
           </div>
           <div>
             <div className="text-[19px] font-semibold tracking-tight">DVR Monitor</div>
@@ -52,11 +52,11 @@ export function LoginPage() {
 
           <label className="mb-3.5 block">
             <span className="mb-1.5 block text-[12px] font-medium text-ink-2">Username</span>
-            <input className="field !py-2" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="admin" />
+            <input className="field py-2!" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="admin" />
           </label>
           <label className="mb-5 block">
             <span className="mb-1.5 block text-[12px] font-medium text-ink-2">Password</span>
-            <input className="field !py-2" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+            <input className="field py-2!" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
           </label>
           <button
             type="submit"

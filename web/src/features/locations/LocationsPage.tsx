@@ -26,7 +26,7 @@ export function LocationsPage() {
   };
 
   return (
-    <Page className="max-w-[1100px]">
+    <Page className="max-w-275">
       <Panel
         title="Master lokasi"
         count={locations ? `${locations.length} lokasi` : undefined}

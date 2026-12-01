@@ -120,7 +120,7 @@ export function CamFrame({ cam, className, eager }: { cam: CamInfo; className?: 
         </div>
       )}
       {ov?.loading && (
-        <div className="absolute inset-0 z-[3] grid place-items-center bg-black/45 text-white/80">
+        <div className="absolute inset-0 z-3 grid place-items-center bg-black/45 text-white/80">
           <Loader2 className="size-5 animate-spin" />
         </div>
       )}
@@ -149,14 +149,14 @@ export const CameraCard = memo(function CameraCard({ cam, showDvr }: { cam: CamI
     <article className="group flex flex-col overflow-hidden rounded-lg border border-line bg-surface transition-colors hover:border-line-strong">
       <button type="button" className="relative block cursor-zoom-in text-left" onClick={() => openPreview({ ...cam, name })}>
         <CamFrame cam={cam} />
-        <span className="absolute top-2 left-2 z-[2] rounded bg-black/60 px-1.5 py-px font-mono text-[10.5px] font-medium tracking-wider text-white/90 backdrop-blur-sm">
+        <span className="absolute top-2 left-2 z-2 rounded bg-black/60 px-1.5 py-px font-mono text-[10.5px] font-medium tracking-wider text-white/90 backdrop-blur-sm">
           CH {String(cam.channelNo).padStart(2, '0')}
         </span>
-        <span className="absolute top-2 right-2 z-[2] flex items-center gap-1.5 rounded bg-black/60 px-1.5 py-px text-[10.5px] font-medium text-white/90 backdrop-blur-sm">
-          <span className={cn('led !size-1.5', cam.online ? 'led-ok' : 'led-bad')} />
+        <span className="absolute top-2 right-2 z-2 flex items-center gap-1.5 rounded bg-black/60 px-1.5 py-px text-[10.5px] font-medium text-white/90 backdrop-blur-sm">
+          <span className={cn('led size-1.5!', cam.online ? 'led-ok' : 'led-bad')} />
           {cam.online ? 'LIVE' : 'OFF'}
         </span>
-        <span className="absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/75 to-transparent px-2 pt-5 pb-1.5 font-mono text-[10px] text-white/75 tabular-nums">
+        <span className="absolute inset-x-0 bottom-0 z-2 bg-linear-to-t from-black/75 to-transparent px-2 pt-5 pb-1.5 font-mono text-[10px] text-white/75 tabular-nums">
           {ov?.loading ? 'memuat snapshot…' : at ? at : cam.online ? 'belum ada snapshot' : 'kamera offline'}
         </span>
       </button>

@@ -29,7 +29,7 @@ export function NoteInput({ logId, initial }: { logId?: number | null; initial?:
   return (
     <div className="flex items-center gap-1">
       <input
-        className="field !w-[190px] !py-1 !text-[12px]"
+        className="field w-[190px]! py-1! text-[12px]!"
         value={value}
         disabled={!logId}
         title={!logId ? 'Belum ada data riwayat, tunggu ping berikutnya' : undefined}

@@ -55,14 +55,14 @@ export function AppShell() {
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-[236px] flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-59 flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
           <div className="relative grid size-8 place-items-center rounded-lg border border-line-strong bg-surface-2">
             <span className="size-3 rounded-full border-2 border-ok" />
-            <span className="led led-ok led-pulse absolute top-1 right-1 !size-1.5" />
+            <span className="led led-ok led-pulse absolute top-1 right-1 size-1.5!" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[14px] leading-tight font-semibold tracking-tight">DVR Monitor</div>
@@ -76,7 +76,7 @@ export function AppShell() {
         <nav className="flex-1 overflow-y-auto px-2.5 pb-3">
           {sections.map((s) => (
             <div key={s.label} className="mt-3">
-              <div className="eyebrow px-2 pb-1.5 !text-[9.5px] !text-faint">{s.label}</div>
+              <div className="eyebrow px-2 pb-1.5 text-[9.5px]! text-faint!">{s.label}</div>
               {s.items.map((it) => (
                 <NavLink
                   key={it.to}
@@ -141,5 +141,5 @@ export function AppShell() {
 
 /** Wrapper konten halaman standar. */
 export function Page({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-4 lg:p-6', className)}>{children}</div>;
+  return <div className={cn('mx-auto flex w-full max-w-400 flex-col gap-4 p-4 lg:p-6', className)}>{children}</div>;
 }

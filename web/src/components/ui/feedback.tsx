@@ -76,7 +76,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       {children}
 
       {createPortal(
-        <div className="pointer-events-none fixed right-4 bottom-4 z-[70] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+        <div className="pointer-events-none fixed right-4 bottom-4 z-70 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
           {toasts.map((t) => (
             <div
               key={t.id}

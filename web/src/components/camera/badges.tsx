@@ -137,7 +137,7 @@ const PROTO: Record<string, [string, 'neutral' | 'accent' | 'warn']> = {
 export function ProtocolBadge({ protocol }: { protocol?: string | null }) {
   const [label, tone] = PROTO[protocol || ''] || ['Auto', 'warn'];
   return (
-    <Badge tone={tone} className="font-mono !text-[10.5px] tracking-wide">
+    <Badge tone={tone} className="font-mono text-[10.5px]! tracking-wide">
       {label}
     </Badge>
   );

@@ -35,7 +35,7 @@ export function Modal({
   }, [open, onClose]);
 
   if (!open) return null;
-  const w = { sm: 'max-w-[400px]', md: 'max-w-[600px]', lg: 'max-w-[780px]', xl: 'max-w-[960px]' }[width];
+  const w = { sm: 'max-w-100', md: 'max-w-150', lg: 'max-w-195', xl: 'max-w-240' }[width];
 
   return createPortal(
     <div
