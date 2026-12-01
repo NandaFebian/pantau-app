@@ -353,6 +353,7 @@ export function DvrTablePage() {
 const COLUMNS: Array<[ColKey, string]> = [
   ['name', 'DVR'],
   ['address', 'Alamat'],
+  ['protocol', 'Protokol'],
   ['cameras', 'Kamera'],
   ['status', 'Status'],
   ['time', 'Waktu'],
@@ -420,13 +421,11 @@ function DvrRow({
         )}
         {d.notes && <div className="mt-1 max-w-[260px] text-[11.5px] text-warn">{d.notes}</div>}
       </td>
+      <td className="font-mono text-[12px] whitespace-nowrap text-ink-2">
+        {d.ip_address}:{d.port}
+      </td>
       <td>
-        <div className="font-mono text-[12px] whitespace-nowrap text-ink-2">
-          {d.ip_address}:{d.port}
-        </div>
-        <div className="mt-1">
-          <ProtocolBadge protocol={d.protocol} />
-        </div>
+        <ProtocolBadge protocol={d.protocol} />
       </td>
       <td className="whitespace-nowrap">
         <button onClick={onToggle} className="cursor-pointer font-mono text-[12.5px] tabular-nums hover:underline">

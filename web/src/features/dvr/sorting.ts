@@ -1,13 +1,14 @@
 import type { Disk, Dvr } from '@/lib/types';
 
 /** Kolom tabel DVR yang bisa diurutkan lewat klik header. */
-export type ColKey = 'name' | 'address' | 'cameras' | 'status' | 'time' | 'hdd' | 'recording';
+export type ColKey = 'name' | 'address' | 'protocol' | 'cameras' | 'status' | 'time' | 'hdd' | 'recording';
 export type SortDir = 'asc' | 'desc';
 export type SortMode = 'default' | 'error' | `${ColKey}-${SortDir}`;
 
 export const COL_LABELS: Record<ColKey, string> = {
   name: 'Nama DVR',
   address: 'Alamat IP',
+  protocol: 'Protokol',
   cameras: 'Kamera online',
   status: 'Status',
   time: 'Selisih waktu',
@@ -71,6 +72,7 @@ function hddKey(disks: Disk[]) {
 const COL_VALUE: Record<ColKey, (d: Dvr, disks: Disk[]) => number | string | null> = {
   name: (d) => (d.name || '').toLowerCase(),
   address: ipKey,
+  protocol: (d) => d.protocol || 'auto',
   cameras: (d) => {
     const n = d.installed_cameras || d.channel_count || 0;
     return n ? (d.online_cameras || 0) / n : null;
