@@ -1372,12 +1372,17 @@ router.put('/:id', authenticateToken, requirePermission('canManageDvr'), (req, r
     req.params.id);
 
   // Sinkronkan is_installed per channel kamera sesuai checkbox yang dicentang di form.
-  // Channel yang belum ada baris kameranya (mis. channel_count baru ditambah) akan otomatis
-  // dibuat lewat proses ping berikutnya, dengan is_installed default terpasang (1).
+  // Channel yang belum punya baris kamera (mis. channel_count baru ditambah) dibuat di sini
+  // dengan status centang dari form, supaya tidak muncul sebagai "terpasang" lewat ping berikutnya.
   if (installedSet) {
     const setInstalled = db.prepare('UPDATE cameras SET is_installed = ? WHERE dvr_id = ? AND channel_no = ?');
+    const insertCam = db.prepare(`INSERT INTO cameras (dvr_id, channel_no, name, location, status, is_installed) VALUES (?, ?, ?, ?, 'unknown', ?)`);
+    const locName = db.prepare('SELECT location FROM dvr_devices WHERE id = ?').get(req.params.id)?.location || '';
     for (let i = 1; i <= chCount; i++) {
-      setInstalled.run(installedSet.has(i) ? 1 : 0, req.params.id, i);
+      const flag = installedSet.has(i) ? 1 : 0;
+      if (setInstalled.run(flag, req.params.id, i).changes === 0) {
+        insertCam.run(req.params.id, i, `Kamera ${i}`, locName, flag);
+      }
     }
   }
 
@@ -1475,7 +1480,8 @@ router.post('/:id/ping', authenticateToken, async (req, res) => {
 
       // Sinkronkan jumlah channel: tambahkan kamera baru jika DVR punya channel yang belum terdaftar
       const existingChannels = db.prepare('SELECT channel_no FROM cameras WHERE dvr_id = ?').all(dvr.id).map(c => c.channel_no);
-      const insertCam = db.prepare(`INSERT INTO cameras (dvr_id, channel_no, name, location, status) VALUES (?, ?, ?, ?, ?)`);
+      // Channel baru hasil deteksi belum pernah dicentang admin di form Edit DVR -> belum terpasang.
+      const insertCam = db.prepare(`INSERT INTO cameras (dvr_id, channel_no, name, location, status, is_installed) VALUES (?, ?, ?, ?, ?, 0)`);
       const updateCam = db.prepare(`UPDATE cameras SET status = ? WHERE dvr_id = ? AND channel_no = ?`);
 
       const syncChannels = db.transaction((channels) => {
