@@ -13,6 +13,13 @@ const { authenticateToken, requireRole, requirePermission } = require('../middle
 const { getUserScope, isLocationInScope, inClause } = require('../lib/scope');
 const dvrTimeSync = require('../lib/dvrTimeSync');
 
+// Password DVR tidak boleh keluar ke client — form edit mengirim password kosong = pakai yang lama.
+function publicDvr(row) {
+  if (!row) return row;
+  const { password, ...rest } = row;
+  return rest;
+}
+
 const dvrHttpAgent = new http.Agent({ keepAlive: false, maxSockets: 100 });
 
 // =============================================
@@ -668,17 +675,21 @@ async function checkChannelsStatusISAPI(dvr) {
       const name = extractXmlValue(block, 'name');
       // Logika deteksi sinyal video, urutan prioritas:
       // 1. Field videoLoss eksplisit (true/false) jika firmware menyediakannya
-      // 2. Isi resDesc: "NO VIDEO" / "NOVIDEO" / kosong = tidak ada sinyal; selain itu (mis. "PAL", "NTSC", "1920x1080") = ada sinyal
+      // 2. Tag resDesc jika ada: "NO VIDEO" / "NOVIDEO" / kosong = tidak ada sinyal; selain itu (mis. "PAL", "NTSC", "1920x1080") = ada sinyal
+      // 3. Jika firmware tidak menyediakan videoLoss maupun resDesc (mis. DV-2108 V3.0.1), cek videoInputEnabled (default true selama DVR online)
       const videoLoss = extractXmlValue(block, 'videoLoss');
       const resDesc = extractXmlValue(block, 'resDesc');
-      const resDescNormalized = (resDesc || '').trim().toUpperCase().replace(/\s+/g, '');
+      const videoInputEnabled = extractXmlValue(block, 'videoInputEnabled');
       const noVideoValues = ['NOVIDEO', ''];
 
       let hasSignal;
       if (videoLoss) {
         hasSignal = videoLoss === 'false';
-      } else {
+      } else if (resDesc !== null) {
+        const resDescNormalized = resDesc.trim().toUpperCase().replace(/\s+/g, '');
         hasSignal = !noVideoValues.includes(resDescNormalized);
+      } else {
+        hasSignal = videoInputEnabled !== 'false';
       }
 
       return { channel_no: parseInt(id), name, online: hasSignal };
@@ -910,7 +921,7 @@ router.get('/', authenticateToken, (req, res) => {
   `;
 
   const devices = db.prepare(sql).all(...params);
-  res.json(devices);
+  res.json(devices.map(publicDvr));
 });
 
 // GET /api/dvr/storage-all — storage semua DVR dalam satu request: { [dvr_id]: [disk, ...] }
@@ -1371,6 +1382,9 @@ router.put('/:id', authenticateToken, requirePermission('canManageDvr'), (req, r
     notes !== undefined ? (notes || null) : dvr.notes,
     req.params.id);
 
+  // Hapus channel sisa jika channel_count diperkecil (mis. 32 -> 8)
+  db.prepare('DELETE FROM cameras WHERE dvr_id = ? AND channel_no > ?').run(req.params.id, chCount);
+
   // Sinkronkan is_installed per channel kamera sesuai checkbox yang dicentang di form.
   // Channel yang belum punya baris kamera (mis. channel_count baru ditambah) dibuat di sini
   // dengan status centang dari form, supaya tidak muncul sebagai "terpasang" lewat ping berikutnya.
@@ -1496,9 +1510,11 @@ router.post('/:id/ping', authenticateToken, async (req, res) => {
       });
       syncChannels(channelResult.channels);
 
-      // Update channel_count agar sesuai jumlah real
+      // Update channel_count agar sesuai jumlah real & bersihkan channel berlebih
       if (channelResult.channels.length !== dvr.channel_count) {
         db.prepare('UPDATE dvr_devices SET channel_count = ? WHERE id = ?').run(channelResult.channels.length, dvr.id);
+        const reported = channelResult.channels.map(c => c.channel_no);
+        db.prepare(`DELETE FROM cameras WHERE dvr_id = ? AND channel_no NOT IN (${reported.map(() => '?').join(',')})`).run(dvr.id, ...reported);
       }
       channelsChecked = channelResult.channels.length;
     } else {
@@ -1521,7 +1537,7 @@ router.post('/:id/ping', authenticateToken, async (req, res) => {
   const updatedDvr = db.prepare('SELECT * FROM dvr_devices WHERE id = ?').get(dvr.id);
   const disks = db.prepare('SELECT * FROM dvr_storage WHERE dvr_id = ?').all(dvr.id);
 
-  res.json({ ...result, status, channelsChecked, dvr: updatedDvr, disks, timeSync: timeResult });
+  res.json({ ...result, status, channelsChecked, dvr: publicDvr(updatedDvr), disks, timeSync: timeResult });
 });
 
 // POST /api/dvr/:id/sync-time — push konfigurasi NTP & TimeZone (GMT+8, DST off, NTP enabled) + verifikasi
@@ -1554,7 +1570,7 @@ router.post('/:id/sync-time', authenticateToken, async (req, res) => {
     protocol: syncRes.protocol,
     brand: syncRes.brand,
     message: 'Konfigurasi NTP (time.rcoid.com) & Time Zone GMT+8 berhasil dipush dan diverifikasi',
-    dvr: updatedDvr,
+    dvr: publicDvr(updatedDvr),
     timeSync: {
       localTime: syncRes.after?.localTime,
       diffSeconds: syncRes.diffSeconds ?? 0,
@@ -2253,7 +2269,7 @@ router.post('/:id/check-recording', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: result.error || 'Gagal cek rekaman DVR' });
     }
     const updatedDvr = db.prepare('SELECT * FROM dvr_devices WHERE id = ?').get(dvr.id);
-    res.json({ ...result, dvr: updatedDvr });
+    res.json({ ...result, dvr: publicDvr(updatedDvr) });
   } catch (err) {
     res.status(502).json({ error: `Gagal cek rekaman: ${err.message}` });
   }

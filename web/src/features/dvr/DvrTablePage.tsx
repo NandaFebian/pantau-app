@@ -5,6 +5,7 @@ import {
   ArrowUp,
   CalendarDays,
   Camera,
+  ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
   Clock,
@@ -35,6 +36,56 @@ import { DvrFormModal } from './DvrFormModal';
 import { DvrUsersModal } from './DvrUsersModal';
 import { BulkNtpModal } from './BulkNtpModal';
 import { ImportCsvModal } from './ImportCsvModal';
+
+const PAGE_SIZES = [25, 50, 100] as const;
+
+function Pagination({
+  page,
+  pageCount,
+  pageSize,
+  total,
+  onPage,
+  onPageSize,
+}: {
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  total: number;
+  onPage: (p: number) => void;
+  onPageSize: (n: number) => void;
+}) {
+  const first = (page - 1) * pageSize + 1;
+  const last = Math.min(page * pageSize, total);
+  return (
+    <nav aria-label="Navigasi halaman DVR" className="flex flex-wrap items-center gap-3 text-[12px] text-muted">
+      <span className="font-mono tabular-nums">
+        {first}–{last} dari {total} DVR
+      </span>
+      <label className="flex items-center gap-1.5">
+        Per halaman
+        <select className="field w-auto!" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>
+          {PAGE_SIZES.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="ml-auto flex items-center gap-1.5">
+        <Button size="xs" icon={<ChevronLeft className="size-3" />} disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Halaman sebelumnya">
+          Sebelumnya
+        </Button>
+        <span className="px-1 font-mono tabular-nums">
+          {page} / {pageCount}
+        </span>
+        <Button size="xs" disabled={page >= pageCount} onClick={() => onPage(page + 1)} aria-label="Halaman berikutnya">
+          Berikutnya
+          <ChevronRight className="size-3" />
+        </Button>
+      </div>
+    </nav>
+  );
+}
 
 export function DvrTablePage() {
   const { perms, isSuperadmin } = useAuth();
@@ -170,6 +221,28 @@ export function DvrTablePage() {
       .map((k) => ({ key: k, flat: false, list: sortDvrs(m.get(k)!, sort, storage) }));
   }, [filtered, sort, storage, locations]);
 
+  /* ---- pagination: halaman memotong urutan DVR lintas grup; ringkasan grup tetap dari seluruh isi grup ---- */
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  // Ganti filter/urutan/ukuran halaman -> kembali ke halaman 1
+  const pageKey = `${query}|${regionId}|${sort}|${pageSize}`;
+  const [pageState, setPageState] = useState({ key: pageKey, page: 1 });
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(pageState.key === pageKey ? pageState.page : 1, pageCount);
+  const setPage = (p: number) => setPageState({ key: pageKey, page: p });
+
+  const pageGroups = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    const end = start + pageSize;
+    let offset = 0;
+    return groups
+      .map((g) => {
+        const from = offset;
+        offset += g.list.length;
+        return { ...g, rows: g.list.slice(Math.max(0, start - from), Math.max(0, end - from)) };
+      })
+      .filter((g) => g.rows.length > 0);
+  }, [groups, page, pageSize]);
+
   const ts = useMemo(() => {
     const list = timeStatus?.devices || [];
     return {
@@ -288,7 +361,7 @@ export function DvrTablePage() {
           <Empty>{dvrs?.length ? 'Tidak ada DVR yang cocok dengan pencarian' : 'Belum ada DVR terdaftar'}</Empty>
         </Panel>
       ) : (
-        groups.map((g) => {
+        pageGroups.map((g) => {
           const online = g.list.filter((d) => d.status === 'online').length;
           const cams = g.list.reduce((s, d) => s + (d.installed_cameras || d.channel_count || 0), 0);
           const camsOn = g.list.reduce((s, d) => s + (d.online_cameras || 0), 0);
@@ -307,7 +380,6 @@ export function DvrTablePage() {
                   {g.flat ? `${g.list.length} DVR` : `${online}/${g.list.length} DVR online · ${camsOn}/${cams} kamera`}
                 </span>
               }
-              bodyClassName="overflow-x-auto"
             >
               <table className="data-table [&_td]:px-2.5 [&_th]:px-2.5">
                 <thead>
@@ -322,7 +394,7 @@ export function DvrTablePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {g.list.map((d) => (
+                  {g.rows.map((d) => (
                     <Fragment key={d.id}>
                       <DvrRow
                         d={d}
@@ -348,6 +420,10 @@ export function DvrTablePage() {
             </Panel>
           );
         })
+      )}
+
+      {!isLoading && filtered.length > 0 && (
+        <Pagination page={page} pageCount={pageCount} pageSize={pageSize} total={filtered.length} onPage={setPage} onPageSize={setPageSize} />
       )}
 
       {formDvr && <DvrFormModal dvr={formDvr === 'new' ? null : formDvr} onClose={() => setFormDvr(null)} onSaved={refreshAll} />}
@@ -512,13 +588,37 @@ function DvrCameras({ dvr, onSync }: { dvr: Dvr; onSync: () => void }) {
     }
   };
 
+  const info = (
+    <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
+      {(
+        [
+          ['Serial number', dvr.serial_number],
+          ['Model', dvr.model],
+          ['Firmware', dvr.firmware_version],
+        ] as const
+      ).map(([label, value]) => (
+        <div key={label} className="flex gap-2">
+          <dt className="text-muted">{label}</dt>
+          <dd className="font-mono select-all">{value || '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+
   if (isLoading) return <Loading label="Memuat kamera…" />;
   if (error) return <Empty tone="bad">Gagal memuat kamera: {(error as Error).message}</Empty>;
-  if (!cams?.length) return <Empty>Tidak ada kamera terdaftar pada DVR ini.</Empty>;
+  if (!cams?.length)
+    return (
+      <div className="px-4 py-4">
+        {info}
+        <Empty>Tidak ada kamera terdaftar pada DVR ini.</Empty>
+      </div>
+    );
 
   const on = cams.filter((c) => c.status === 'online').length;
   return (
     <div className="px-4 py-4">
+      {info}
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <span className="text-[13px] font-medium">Kamera {dvr.name}</span>
         <Badge tone={on === cams.length ? 'ok' : 'warn'}>

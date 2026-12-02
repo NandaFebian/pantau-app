@@ -34,6 +34,7 @@ export interface Dvr {
   status: DvrStatus;
   model?: string | null;
   serial_number?: string | null;
+  firmware_version?: string | null;
   protocol?: Protocol | null;
   onvif_port?: number | null;
   rtsp_port?: number | null;

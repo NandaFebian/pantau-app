@@ -423,6 +423,19 @@ async function pushIsapiSystemTime(dvr, config, beforeConfig, timeNs, timeoutMs)
       }
     }
   }
+  // Beberapa firmware (mis. TDV-5316-H1SV / TDV-5308-H1 V3.4.76) mengembalikan 403 Invalid Operation
+  // saat PUT /ISAPI/System/time jika timeMode & timeZone sudah sesuai. Jika beforeConfig sudah cocok, anggap berhasil.
+  if (lastTimeErr?.response?.status === 403 && beforeConfig) {
+    const targetMode = config.ntpEnabled ? 'NTP' : 'manual';
+    const curMode = String(beforeConfig.timeMode || '').trim().toUpperCase();
+    const curTz = String(beforeConfig.timeZone || '').trim();
+    const targetTz = String(config.posixTimeZone || '').trim();
+    const dstOk = config.dstEnabled || String(beforeConfig.dstEnable || 'false').toLowerCase() !== 'true';
+    if (curMode === targetMode.toUpperCase() && curTz === targetTz && dstOk) {
+      return true;
+    }
+  }
+
   throw new Error(`Gagal set TimeZone/NTP Mode ISAPI: ${lastTimeErr?.message || 'Unknown error'}`);
 }
 
