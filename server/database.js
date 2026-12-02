@@ -299,6 +299,10 @@ if (!columnExists('dvr_devices', 'time_mode')) {
 if (!columnExists('dvr_devices', 'ntp_verified_at')) {
   db.exec(`ALTER TABLE dvr_devices ADD COLUMN ntp_verified_at TEXT`);
 }
+// Alasan DVR terakhir gagal dicek (NULL = cek terakhir berhasil)
+if (!columnExists('dvr_devices', 'last_error')) {
+  db.exec(`ALTER TABLE dvr_devices ADD COLUMN last_error TEXT`);
+}
 
 // Tabel Audit Log khusus perubahan konfigurasi NTP & Time Zone DVR
 db.exec(`

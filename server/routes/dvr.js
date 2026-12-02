@@ -20,6 +20,26 @@ function publicDvr(row) {
   return rest;
 }
 
+// Kode error jaringan yang berarti host sama sekali tidak menjawab.
+// ECONNREFUSED tidak termasuk: host hidup, hanya port-nya tertutup.
+const UNREACHABLE_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENOTFOUND', 'EAI_AGAIN']);
+
+// Ubah error axios/ONVIF jadi alasan singkat untuk ditampilkan di dashboard.
+// unreachable = host tidak menjawab -> protokol lain juga pasti gagal, tidak perlu dicoba.
+function describeDvrError(err, protocol) {
+  const tag = protocol.toUpperCase();
+  const status = err.response?.status;
+  if (status === 401 || status === 403) return { error: `${tag}: login ditolak (${status}) — cek username/password`, unreachable: false };
+  if (status === 404) return { error: `${tag}: endpoint tidak ada (404) — DVR mungkin tidak mendukung ${tag}`, unreachable: false };
+  if (status) return { error: `${tag}: DVR membalas HTTP ${status}`, unreachable: false };
+  const code = err.code || '';
+  if (UNREACHABLE_CODES.has(code) || /timeout|timed out/i.test(err.message || '')) {
+    return { error: `${tag}: tidak ada respons (${code || 'timeout'}) — cek jaringan/IP`, unreachable: true };
+  }
+  if (code === 'ECONNREFUSED') return { error: `${tag}: port ditolak (ECONNREFUSED) — cek port DVR`, unreachable: false };
+  return { error: `${tag}: ${err.message || 'gagal'}`, unreachable: false };
+}
+
 const dvrHttpAgent = new http.Agent({ keepAlive: false, maxSockets: 100 });
 
 // =============================================
@@ -276,7 +296,7 @@ async function checkDVRStatusISAPI(dvr) {
     };
     return { online: true, info: deviceInfo };
   } catch (err) {
-    return { online: false, error: err.message };
+    return { online: false, ...describeDvrError(err, 'isapi') };
   }
 }
 
@@ -462,7 +482,7 @@ async function checkDVRStatusPSIA(dvr) {
     };
     return { online: true, info: deviceInfo };
   } catch (err) {
-    return { online: false, error: err.message };
+    return { online: false, ...describeDvrError(err, 'psia') };
   }
 }
 
@@ -518,7 +538,7 @@ async function checkDVRStatusONVIF(dvr) {
       cam
     };
   } catch (err) {
-    return { online: false, error: err.message };
+    return { online: false, ...describeDvrError(err, 'onvif') };
   }
 }
 
@@ -683,6 +703,7 @@ async function checkChannelsStatusISAPI(dvr) {
       const noVideoValues = ['NOVIDEO', ''];
 
       let hasSignal;
+      let signalKnown = true;
       if (videoLoss) {
         hasSignal = videoLoss === 'false';
       } else if (resDesc !== null) {
@@ -690,15 +711,42 @@ async function checkChannelsStatusISAPI(dvr) {
         hasSignal = !noVideoValues.includes(resDescNormalized);
       } else {
         hasSignal = videoInputEnabled !== 'false';
+        signalKnown = false;
       }
 
-      return { channel_no: parseInt(id), name, online: hasSignal };
+      return { channel_no: parseInt(id), name, online: hasSignal, signalKnown };
     });
+
+    // Firmware tanpa videoLoss/resDesc: ambil status sinyal asli dari workingstatus.
+    // Kalau endpoint ini juga tidak ada, tetap pakai tebakan videoInputEnabled di atas.
+    if (channels.some((c) => !c.signalKnown)) {
+      const signals = await fetchChannelSignalsISAPI(dvr);
+      for (const ch of channels) {
+        if (!ch.signalKnown && signals.has(ch.channel_no)) ch.online = signals.get(ch.channel_no);
+      }
+    }
 
     return { success: true, channels };
   } catch (err) {
     return { success: false, error: err.message, channels: [] };
   }
+}
+
+// Helper: status sinyal per channel dari /ISAPI/System/workingstatus (blok <ChanStatus>).
+// signal 0 = normal, selain itu = sinyal hilang. Map kosong kalau endpoint tidak didukung.
+async function fetchChannelSignalsISAPI(dvr) {
+  const signals = new Map();
+  try {
+    const xml = await isapiRequest(dvr, '/ISAPI/System/workingstatus', 8000);
+    for (const block of xml.match(/<ChanStatus[\s>][\s\S]*?<\/ChanStatus>/g) || []) {
+      const chanNo = parseInt(extractXmlValue(block, 'chanNo'));
+      const signal = extractXmlValue(block, 'signal');
+      if (!Number.isNaN(chanNo) && signal !== null) signals.set(chanNo, signal === '0');
+    }
+  } catch (err) {
+    console.warn(`[Channel] workingstatus tidak tersedia di DVR ${dvr.id}:`, err.message);
+  }
+  return signals;
 }
 
 // =============================================
@@ -709,31 +757,31 @@ async function checkChannelsStatusISAPI(dvr) {
 // Kalau dvr.protocol = 'auto', sistem coba ISAPI dulu (lebih akurat untuk video-loss & HDD),
 // kalau gagal baru coba ONVIF. Protokol yang berhasil akan disimpan permanen ke database
 // supaya ping berikutnya tidak perlu coba dua-duanya lagi (lebih cepat).
+const STATUS_CHECKERS = { isapi: checkDVRStatusISAPI, psia: checkDVRStatusPSIA, onvif: checkDVRStatusONVIF };
+
 async function checkDVRStatus(dvr) {
-  if (dvr.protocol === 'onvif') return await checkDVRStatusONVIF(dvr);
-  if (dvr.protocol === 'isapi') return await checkDVRStatusISAPI(dvr);
-  if (dvr.protocol === 'psia') return await checkDVRStatusPSIA(dvr);
+  const preferred = STATUS_CHECKERS[dvr.protocol] ? dvr.protocol : null;
+  const order = preferred
+    ? [preferred, ...Object.keys(STATUS_CHECKERS).filter((p) => p !== preferred)]
+    : Object.keys(STATUS_CHECKERS);
 
-  // protocol === 'auto': coba ISAPI dulu, lalu PSIA, lalu ONVIF
-  const isapiResult = await checkDVRStatusISAPI(dvr);
-  if (isapiResult.online) {
-    db.prepare('UPDATE dvr_devices SET protocol = ? WHERE id = ?').run('isapi', dvr.id);
-    return { ...isapiResult, detectedProtocol: 'isapi' };
+  let firstFailure = null;
+  for (const proto of order) {
+    const result = await STATUS_CHECKERS[proto](dvr);
+    if (result.online) {
+      if (proto === dvr.protocol) return result;
+      // Protokol yang berhasil disimpan permanen supaya ping berikutnya langsung pakai ini
+      db.prepare('UPDATE dvr_devices SET protocol = ? WHERE id = ?').run(proto, dvr.id);
+      if (preferred) console.log(`[Ping-DVR] DVR ${dvr.id} (${dvr.name}): ${preferred} gagal, beralih ke ${proto}`);
+      return { ...result, detectedProtocol: proto };
+    }
+    firstFailure = firstFailure || result;
+    // Protokol sudah diset & host tidak menjawab sama sekali: protokol lain juga pasti gagal,
+    // jangan buang 2x timeout lagi (penting saat ping massal ratusan DVR offline).
+    if (preferred && result.unreachable) break;
   }
-
-  const psiaResult = await checkDVRStatusPSIA(dvr);
-  if (psiaResult.online) {
-    db.prepare('UPDATE dvr_devices SET protocol = ? WHERE id = ?').run('psia', dvr.id);
-    return { ...psiaResult, detectedProtocol: 'psia' };
-  }
-
-  const onvifResult = await checkDVRStatusONVIF(dvr);
-  if (onvifResult.online) {
-    db.prepare('UPDATE dvr_devices SET protocol = ? WHERE id = ?').run('onvif', dvr.id);
-    return { ...onvifResult, detectedProtocol: 'onvif' };
-  }
-
-  return isapiResult;
+  // Laporkan error protokol utama: itu yang paling relevan untuk diperbaiki
+  return firstFailure;
 }
 
 async function checkChannelsStatusDispatch(dvr, onvifCam) {
@@ -1466,8 +1514,8 @@ router.post('/:id/ping', authenticateToken, async (req, res) => {
     dvr.protocol = result.detectedProtocol;
   }
 
-  db.prepare("UPDATE dvr_devices SET status = ?, last_check = datetime('now','localtime') WHERE id = ?")
-    .run(status, dvr.id);
+  db.prepare("UPDATE dvr_devices SET status = ?, last_error = ?, last_check = datetime('now','localtime') WHERE id = ?")
+    .run(status, result.online ? null : (result.error || 'Gagal terhubung'), dvr.id);
 
   let channelsChecked = 0;
   let timeResult = null;
@@ -1901,7 +1949,7 @@ let pingAllState = {
 async function pingSingleDevice(dvr, syncTime = true) {
   // Jika IP kosong atau 0.0.0.0, langsung set offline tanpa buang waktu socket timeout
   if (!dvr.ip_address || dvr.ip_address === '0.0.0.0' || !dvr.ip_address.includes('.')) {
-    db.prepare("UPDATE dvr_devices SET status = 'offline', last_check = datetime('now','localtime') WHERE id = ?").run(dvr.id);
+    db.prepare("UPDATE dvr_devices SET status = 'offline', last_error = 'IP belum diisi', last_check = datetime('now','localtime') WHERE id = ?").run(dvr.id);
     db.prepare("UPDATE cameras SET status = 'offline' WHERE dvr_id = ?").run(dvr.id);
     return { online: false, error: 'IP belum diisi' };
   }
@@ -1914,8 +1962,8 @@ async function pingSingleDevice(dvr, syncTime = true) {
       dvr.protocol = result.detectedProtocol;
     }
 
-    db.prepare("UPDATE dvr_devices SET status = ?, last_check = datetime('now','localtime') WHERE id = ?")
-      .run(status, dvr.id);
+    db.prepare("UPDATE dvr_devices SET status = ?, last_error = ?, last_check = datetime('now','localtime') WHERE id = ?")
+      .run(status, result.online ? null : (result.error || 'Gagal terhubung'), dvr.id);
 
     if (result.online) {
       if (syncTime) {

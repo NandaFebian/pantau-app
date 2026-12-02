@@ -44,16 +44,28 @@ export const nextSort = (cur: SortMode, key: ColKey): SortMode => (cur === `${ke
 
 const hasTime = (d: Dvr) => d.time_diff_seconds !== null && d.time_diff_seconds !== undefined;
 
+export const hasHddProblem = (disks: Disk[]) => disks.some((x) => x.status && x.status !== 'ok' && x.status !== 'notexist');
+export const hasCameraOffline = (d: Dvr) => (d.camera_count || 0) > 0 && (d.online_cameras || 0) < (d.camera_count || 0);
+export const hasTimeDrift = (d: Dvr) => hasTime(d) && Math.abs(d.time_diff_seconds!) > 300;
+
 /** Skor keparahan (kecil = paling bermasalah). */
 export function errorScore(d: Dvr, disks: Disk[]) {
   if (d.status === 'offline') return 0;
   if (!d.status || d.status === 'unknown') return 1;
-  if (disks.some((x) => x.status && x.status !== 'ok' && x.status !== 'notexist')) return 2;
-  const total = d.camera_count || 0;
-  if (total > 0 && (d.online_cameras || 0) < total) return 3;
-  if (hasTime(d) && Math.abs(d.time_diff_seconds!) > 300) return 4;
+  if (hasHddProblem(disks)) return 2;
+  if (hasCameraOffline(d)) return 3;
+  if (hasTimeDrift(d)) return 4;
   return 5;
 }
+
+export type QuickFilter = 'all' | 'dvr-offline' | 'cam-offline' | 'hdd' | 'time';
+
+export const QUICK_FILTERS: { value: Exclude<QuickFilter, 'all'>; label: string; match: (d: Dvr, disks: Disk[]) => boolean }[] = [
+  { value: 'dvr-offline', label: 'DVR offline', match: (d) => d.status === 'offline' },
+  { value: 'cam-offline', label: 'Kamera offline', match: (d) => d.status === 'online' && hasCameraOffline(d) },
+  { value: 'hdd', label: 'HDD bermasalah', match: (_d, disks) => hasHddProblem(disks) },
+  { value: 'time', label: 'Jam selisih >5 mnt', match: (d) => hasTimeDrift(d) },
+];
 
 const STATUS_RANK: Record<string, number> = { offline: 0, unknown: 1, online: 2 };
 

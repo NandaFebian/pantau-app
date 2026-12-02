@@ -31,7 +31,7 @@ import { api } from '@/lib/api';
 import { qk, useBackgroundJob, useDvrs, useLocations, useRefreshDvrData, useRegions, useStorageAll, useTimeStatus } from '@/lib/queries';
 import { cn } from '@/lib/format';
 import type { Camera as Cam, Disk, Dvr, JobStatus } from '@/lib/types';
-import { SORT_OPTIONS, nextSort, parseCol, sortDvrs, sortLabel, type ColKey, type SortMode } from './sorting';
+import { QUICK_FILTERS, SORT_OPTIONS, nextSort, parseCol, sortDvrs, sortLabel, type ColKey, type QuickFilter, type SortMode } from './sorting';
 import { DvrFormModal } from './DvrFormModal';
 import { DvrUsersModal } from './DvrUsersModal';
 import { BulkNtpModal } from './BulkNtpModal';
@@ -97,6 +97,7 @@ export function DvrTablePage() {
   const [regionId, setRegionId] = useState('');
   const [sort, setSort] = useState<SortMode>('default');
   const [query, setQuery] = useState('');
+  const [quick, setQuick] = useState<QuickFilter>('all');
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   const [formDvr, setFormDvr] = useState<Dvr | 'new' | null>(null);
@@ -194,12 +195,23 @@ export function DvrTablePage() {
     });
 
   /* ---- filter + grouping ---- */
-  const filtered = useMemo(() => {
+  const searched = useMemo(() => {
     const q = query.toLowerCase().trim();
     if (!dvrs) return [];
     if (!q) return dvrs;
     return dvrs.filter((d) => d.name.toLowerCase().includes(q) || d.ip_address.includes(q) || (d.location || '').toLowerCase().includes(q));
   }, [dvrs, query]);
+
+  // Jumlah per filter cepat dihitung dari hasil pencarian, supaya angka di chip = hasil kalau diklik
+  const quickCounts = useMemo(
+    () => Object.fromEntries(QUICK_FILTERS.map((f) => [f.value, searched.filter((d) => f.match(d, storage[d.id] || [])).length])) as Record<string, number>,
+    [searched, storage],
+  );
+
+  const filtered = useMemo(() => {
+    const f = QUICK_FILTERS.find((x) => x.value === quick);
+    return f ? searched.filter((d) => f.match(d, storage[d.id] || [])) : searched;
+  }, [searched, quick, storage]);
 
   const groups = useMemo(() => {
     if (sort !== 'default') return [{ key: sortLabel(sort), flat: true, list: sortDvrs(filtered, sort, storage) }];
@@ -224,7 +236,7 @@ export function DvrTablePage() {
   /* ---- pagination: halaman memotong urutan DVR lintas grup; ringkasan grup tetap dari seluruh isi grup ---- */
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   // Ganti filter/urutan/ukuran halaman -> kembali ke halaman 1
-  const pageKey = `${query}|${regionId}|${sort}|${pageSize}`;
+  const pageKey = `${query}|${regionId}|${sort}|${quick}|${pageSize}`;
   const [pageState, setPageState] = useState({ key: pageKey, page: 1 });
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(pageState.key === pageKey ? pageState.page : 1, pageCount);
@@ -308,6 +320,26 @@ export function DvrTablePage() {
         </div>
       </div>
 
+      {/* Filter cepat */}
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter cepat">
+        <span className="eyebrow mr-1">Tampilkan</span>
+        {[{ value: 'all' as const, label: 'Semua', count: searched.length }, ...QUICK_FILTERS.map((f) => ({ ...f, count: quickCounts[f.value] }))].map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            aria-pressed={quick === f.value}
+            onClick={() => setQuick(f.value)}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] transition-colors',
+              quick === f.value ? 'border-ink bg-ink text-surface' : 'border-line bg-surface text-ink-2 hover:bg-surface-2',
+            )}
+          >
+            {f.label}
+            <span className="font-mono text-[11px] tabular-nums opacity-70">{f.count}</span>
+          </button>
+        ))}
+      </div>
+
       {/* Operasi massal */}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
         <span className="eyebrow mr-1">Operasi massal</span>
@@ -358,7 +390,7 @@ export function DvrTablePage() {
         <Loading label="Memuat daftar DVR…" />
       ) : !filtered.length ? (
         <Panel>
-          <Empty>{dvrs?.length ? 'Tidak ada DVR yang cocok dengan pencarian' : 'Belum ada DVR terdaftar'}</Empty>
+          <Empty>{dvrs?.length ? 'Tidak ada DVR yang cocok dengan pencarian/filter' : 'Belum ada DVR terdaftar'}</Empty>
         </Panel>
       ) : (
         pageGroups.map((g) => {
@@ -542,6 +574,11 @@ function DvrRow({
       </td>
       <td>
         <StatusBadge status={d.status} />
+        {d.status === 'offline' && d.last_error && (
+          <div className="mt-0.5 max-w-45 truncate text-[10.5px] text-bad" title={d.last_error}>
+            {d.last_error}
+          </div>
+        )}
       </td>
       <td className={SHOW.time}>
         <TimeSyncBadge diff={d.time_diff_seconds} deviceTime={d.device_time} onSync={onSync} />
@@ -595,6 +632,7 @@ function DvrCameras({ dvr, onSync }: { dvr: Dvr; onSync: () => void }) {
           ['Serial number', dvr.serial_number],
           ['Model', dvr.model],
           ['Firmware', dvr.firmware_version],
+          ['Error terakhir', dvr.last_error],
         ] as const
       ).map(([label, value]) => (
         <div key={label} className="flex gap-2">

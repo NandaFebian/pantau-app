@@ -35,6 +35,8 @@ export interface Dvr {
   model?: string | null;
   serial_number?: string | null;
   firmware_version?: string | null;
+  /** Alasan cek terakhir gagal; null kalau cek terakhir berhasil. */
+  last_error?: string | null;
   protocol?: Protocol | null;
   onvif_port?: number | null;
   rtsp_port?: number | null;
