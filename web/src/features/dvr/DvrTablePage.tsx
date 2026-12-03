@@ -285,12 +285,13 @@ export function DvrTablePage() {
   return (
     <Page>
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-55 flex-1 sm:max-w-[320px]">
+      {/* Mobile: grid 2 kolom (cari penuh, 2 dropdown sejajar, 2 tombol sama lebar). sm+: satu baris flex. */}
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="relative col-span-2 sm:min-w-55 sm:flex-1 sm:max-w-[320px]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
           <input className="field pl-8!" placeholder="Cari nama DVR, IP, lokasi…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <select className="field w-auto!" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+        <select className="field min-w-0 sm:w-auto!" aria-label="Wilayah" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
           <option value="">Semua wilayah</option>
           {regions.map((r) => (
             <option key={r.id} value={r.id}>
@@ -298,7 +299,7 @@ export function DvrTablePage() {
             </option>
           ))}
         </select>
-        <select className="field w-auto!" value={sort} onChange={(e) => setSort(e.target.value as SortMode)}>
+        <select className="field min-w-0 sm:w-auto!" aria-label="Urutan" value={sort} onChange={(e) => setSort(e.target.value as SortMode)}>
           {SORT_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -306,23 +307,22 @@ export function DvrTablePage() {
           ))}
           {!SORT_OPTIONS.some((o) => o.value === sort) && <option value={sort}>{sortLabel(sort)}</option>}
         </select>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {canManage && (
-            <>
-              <Button icon={<Upload className="size-3.5" />} onClick={() => setImportOpen(true)}>
-                Import CSV
-              </Button>
-              <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setFormDvr('new')}>
-                Tambah DVR
-              </Button>
-            </>
-          )}
-        </div>
+        {canManage && (
+          <div className="col-span-2 grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:items-center">
+            <Button icon={<Upload className="size-3.5" />} onClick={() => setImportOpen(true)}>
+              Import CSV
+            </Button>
+            <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setFormDvr('new')}>
+              Tambah DVR
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Filter cepat */}
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter cepat">
-        <span className="eyebrow mr-1">Tampilkan</span>
+      {/* Mobile: satu baris yang bisa digeser horizontal. sm+: membungkus. */}
+      <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0" role="group" aria-label="Filter cepat">
+        <span className="eyebrow mr-1 hidden shrink-0 sm:inline">Tampilkan</span>
         {[{ value: 'all' as const, label: 'Semua', count: searched.length }, ...QUICK_FILTERS.map((f) => ({ ...f, count: quickCounts[f.value] }))].map((f) => (
           <button
             key={f.value}
@@ -330,7 +330,7 @@ export function DvrTablePage() {
             aria-pressed={quick === f.value}
             onClick={() => setQuick(f.value)}
             className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] transition-colors',
+              'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] whitespace-nowrap transition-colors',
               quick === f.value ? 'border-ink bg-ink text-surface' : 'border-line bg-surface text-ink-2 hover:bg-surface-2',
             )}
           >
