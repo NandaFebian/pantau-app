@@ -128,7 +128,8 @@ export function Panel({
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={bodyClassName}>{children}</div>
+      {/* overflow-x-auto: tabel lebar di layar kecil bisa digeser, bukan terpotong oleh overflow-hidden section */}
+      <div className={cn('overflow-x-auto', bodyClassName)}>{children}</div>
     </section>
   );
 }

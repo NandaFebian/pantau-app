@@ -74,7 +74,7 @@ export function RolesPage() {
                   <th className="text-center!">Kelola user</th>
                   <th className="text-center!">Kelola lokasi</th>
                   <th>Akses lokasi</th>
-                  <th />
+                  <th className="col-actions"><span className="sr-only">Aksi</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -106,7 +106,7 @@ export function RolesPage() {
                     <td>
                       <ScopeBadge r={r} />
                     </td>
-                    <td>
+                    <td className="col-actions">
                       {isAdminRole && (
                         <div className="flex justify-end gap-1">
                           {!r.is_system && (

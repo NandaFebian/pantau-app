@@ -58,7 +58,7 @@ export function UsersPage() {
                   <th>Role</th>
                   <th>Status</th>
                   <th>Login terakhir</th>
-                  <th />
+                  <th className="col-actions"><span className="sr-only">Aksi</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -79,7 +79,7 @@ export function UsersPage() {
                     </td>
                     <td>{u.is_active ? <Badge tone="ok">Aktif</Badge> : <Badge tone="bad">Nonaktif</Badge>}</td>
                     <td className="font-mono text-[11.5px] text-muted">{u.last_login || 'Belum pernah'}</td>
-                    <td>
+                    <td className="col-actions">
                       <div className="flex justify-end gap-1">
                         <Button size="xs" variant="ghost" icon={<Pencil className="size-3" />} onClick={() => setForm(u)}>
                           Edit

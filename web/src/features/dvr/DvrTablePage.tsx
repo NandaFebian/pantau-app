@@ -422,7 +422,9 @@ export function DvrTablePage() {
                         {label}
                       </SortTh>
                     ))}
-                    <th className="w-10" />
+                    <th className="col-actions w-10">
+                      <span className="sr-only">Aksi</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -589,7 +591,7 @@ function DvrRow({
       <td className={SHOW.recording}>
         <RecordingBadge dvr={d} onCheck={onCheckRec} />
       </td>
-      <td className="w-10 text-right">
+      <td className="col-actions w-10 text-right">
         <Menu
           items={menu}
           trigger={({ onClick, open: o }) => (

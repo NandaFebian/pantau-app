@@ -73,7 +73,7 @@ export function DvrUsersModal({ dvr, onClose }: { dvr: Dvr; onClose: () => void 
               <tr>
                 <th>Username</th>
                 <th>Level</th>
-                <th />
+                <th className="col-actions"><span className="sr-only">Aksi</span></th>
               </tr>
             </thead>
             <tbody>
@@ -83,7 +83,7 @@ export function DvrUsersModal({ dvr, onClose }: { dvr: Dvr; onClose: () => void 
                   <td>
                     <Badge tone="accent">{u.userLevel || '-'}</Badge>
                   </td>
-                  <td className="text-right">
+                  <td className="col-actions text-right">
                     {u.userLevel !== 'Administrator' ? (
                       <Button size="xs" variant="danger" icon={<Trash2 className="size-3" />} onClick={() => remove(u)}>
                         Hapus

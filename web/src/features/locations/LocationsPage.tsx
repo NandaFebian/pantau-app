@@ -49,7 +49,7 @@ export function LocationsPage() {
                   <th>Nama lokasi</th>
                   <th>Wilayah</th>
                   <th>Alamat</th>
-                  <th />
+                  <th className="col-actions"><span className="sr-only">Aksi</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -58,7 +58,7 @@ export function LocationsPage() {
                     <td className="font-medium">{l.name}</td>
                     <td>{l.region_name ? <Badge tone="accent">{l.region_name}</Badge> : <span className="text-muted">–</span>}</td>
                     <td className="text-[12.5px] text-muted">{l.address || '–'}</td>
-                    <td className="text-right">
+                    <td className="col-actions text-right">
                       <Button size="xs" variant="danger" icon={<Trash2 className="size-3" />} onClick={() => remove(l.id, l.name)}>
                         Hapus
                       </Button>

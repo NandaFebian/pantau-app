@@ -207,6 +207,20 @@
   .data-table tbody tr:hover td {
     background: var(--surface-2);
   }
+  /* Kolom aksi menempel di kanan: tetap terlihat walau tabel digeser di layar kecil */
+  .data-table .col-actions {
+    position: sticky;
+    right: 0;
+    background: var(--surface);
+    box-shadow: -1px 0 0 var(--line);
+  }
+  .data-table th.col-actions {
+    z-index: 2;
+    background: var(--surface-2);
+  }
+  .data-table tbody tr:hover td.col-actions {
+    background: var(--surface-2);
+  }
 
   /* LED status */
   .led {
