@@ -34,6 +34,7 @@ import type { Camera as Cam, Disk, Dvr, JobStatus } from '@/lib/types';
 import { QUICK_FILTERS, SORT_OPTIONS, nextSort, parseCol, sortDvrs, sortLabel, type ColKey, type QuickFilter, type SortMode } from './sorting';
 import { DvrFormModal } from './DvrFormModal';
 import { DvrUsersModal } from './DvrUsersModal';
+import { RecordingCalendarModal } from './RecordingCalendarModal';
 import { BulkNtpModal } from './BulkNtpModal';
 import { ImportCsvModal } from './ImportCsvModal';
 
@@ -102,6 +103,7 @@ export function DvrTablePage() {
 
   const [formDvr, setFormDvr] = useState<Dvr | 'new' | null>(null);
   const [usersDvr, setUsersDvr] = useState<Dvr | null>(null);
+  const [recDvr, setRecDvr] = useState<Dvr | null>(null);
   const [ntpOpen, setNtpOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -167,19 +169,7 @@ export function DvrTablePage() {
       `Mengecek koneksi ${d.name}…`,
     );
   const syncTime = (d: Dvr) => act(() => api(`/api/dvr/${d.id}/sync-time`, { method: 'POST' }), 'Jam DVR berhasil disinkronkan', 'Menyinkronkan jam DVR…');
-  type RecResult = { hasRecording: boolean; cameras_total: number; cameras_with_recording: number; cameras_failed: number };
-  const checkRec = (d: Dvr) =>
-    act(
-      async () => {
-        const r = await api<RecResult>(`/api/dvr/${d.id}/check-recording`, { method: 'POST' });
-        qc.invalidateQueries({ queryKey: qk.cameras(d.id) });
-        qc.invalidateQueries({ queryKey: qk.gallery });
-        return r;
-      },
-      (r: RecResult) =>
-        `${d.name}: ${r.cameras_with_recording}/${r.cameras_total} kamera punya rekaman` + (r.cameras_failed ? `, ${r.cameras_failed} gagal dicek` : ''),
-      'Mengecek rentang rekaman tiap kamera di DVR…',
-    );
+  const checkRec = (d: Dvr) => setRecDvr(d);
   const deleteDvr = async (d: Dvr) => {
     if (!(await confirm({ title: `Hapus DVR "${d.name}"?`, message: 'Data kamera milik DVR ini juga akan dihapus. Tindakan ini tidak dapat dibatalkan.', danger: true, confirmLabel: 'Hapus DVR' })))
       return;
@@ -462,6 +452,7 @@ export function DvrTablePage() {
 
       {formDvr && <DvrFormModal dvr={formDvr === 'new' ? null : formDvr} onClose={() => setFormDvr(null)} onSaved={refreshAll} />}
       {usersDvr && <DvrUsersModal dvr={usersDvr} onClose={() => setUsersDvr(null)} />}
+      {recDvr && <RecordingCalendarModal dvr={recDvr} onClose={() => setRecDvr(null)} onRangeUpdated={refreshAll} />}
       {ntpOpen && <BulkNtpModal regions={regions} onClose={() => setNtpOpen(false)} onDone={refreshAll} />}
       {importOpen && <ImportCsvModal onClose={() => setImportOpen(false)} onImported={refreshAll} />}
     </Page>

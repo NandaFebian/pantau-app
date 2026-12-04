@@ -62,7 +62,7 @@ export function RecordingBadge({ dvr, onCheck }: { dvr: Dvr; onCheck?: () => voi
         e.stopPropagation();
         onCheck!();
       }}
-      title="Cek rentang tanggal rekaman di HDD DVR ini"
+      title="Lihat rekaman per tanggal tiap kamera"
       className="grid size-5 cursor-pointer place-items-center rounded text-muted hover:bg-surface-3 hover:text-accent"
     >
       <CalendarDays className="size-3" />

@@ -80,6 +80,28 @@ export interface Camera {
   retention_checked_at?: string | null;
 }
 
+export interface RecordingCalendarCamera {
+  channel_no: number;
+  name?: string | null;
+  recording_start_at?: string | null;
+  recording_end_at?: string | null;
+  retention_days?: number | null;
+  /** Tanggal (1..31) yang punya rekaman. */
+  days: number[];
+  error: string | null;
+}
+
+export interface RecordingCalendar {
+  /** YYYY-MM */
+  month: string;
+  days_in_month: number;
+  /** Tanggal terakhir yang dicek (hari ini untuk bulan berjalan, 0 untuk bulan depan). */
+  last_checkable_day: number;
+  /** dailyDistribution = kalender bawaan DVR; search = dicek per hari (fallback). */
+  source: 'dailyDistribution' | 'search';
+  cameras: RecordingCalendarCamera[];
+}
+
 export interface GalleryCamera extends Camera {
   dvr_id: number;
   dvr_name: string;

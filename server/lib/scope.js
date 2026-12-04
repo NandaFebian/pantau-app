@@ -35,7 +35,7 @@ function ensureRoleScopesTable() {
   } catch (e) { /* ignore if already exists */ }
 }
 
-// Ambil scope lokasi (region/area/location) yang di-assign ke user lewat Hak Akses maupun Role.
+// Ambil scope lokasi (region/area/location) user: dari Hak Akses per-user bila ada, kalau tidak dari Role.
 function getUserScope(userId) {
   const perms = getEffectivePermissions(userId);
   if (perms?.accessAllLocations) return { all: true };
@@ -47,7 +47,10 @@ function getUserScope(userId) {
   ensureRoleScopesTable();
   const userRows = db.prepare('SELECT scope_type, scope_id FROM user_scopes WHERE user_id = ?').all(userId);
   let roleRows = [];
-  if (role) {
+  // Scope per-user (Hak Akses) lebih spesifik dan MENGGANTIKAN scope bawaan role, bukan ditambahkan.
+  // Contoh: user Makassar yang memakai role "it_support" (scope Bali) hanya boleh melihat Makassar.
+  // Scope role hanya dipakai sebagai default bila user belum diberi scope sendiri.
+  if (role && userRows.length === 0) {
     try {
       roleRows = db.prepare('SELECT scope_type, scope_id FROM role_scopes WHERE role_id = ?').all(role.id);
     } catch (err) {
@@ -112,6 +115,33 @@ function isLocationInScope(scope, locationId) {
   return false;
 }
 
+// Fragmen SQL WHERE yang membatasi baris dvr_devices (alias `alias`) ke DVR yang boleh dilihat user:
+// DVR yang diberikan langsung (user_access) atau berlokasi di region/area/lokasi dalam scope user.
+// Self-contained (pakai subquery), jadi tidak perlu join locations/areas dan tidak menggandakan baris.
+function dvrScopeFilter(userId, alias = 'd') {
+  const scope = getUserScope(userId);
+  if (scope.all) return { all: true, sql: '1=1', params: [] };
+
+  const regionIn = inClause('a.region_id', scope.regionIds);
+  const areaIn = inClause('l.area_id', scope.areaIds);
+  const locIn = inClause('l.id', scope.locationIds);
+  return {
+    all: false,
+    sql: `(${alias}.id IN (SELECT dvr_id FROM user_access WHERE user_id = ?)
+      OR ${alias}.location_id IN (
+        SELECT l.id FROM locations l LEFT JOIN areas a ON a.id = l.area_id
+        WHERE ${regionIn.sql} OR ${areaIn.sql} OR ${locIn.sql}
+      ))`,
+    params: [userId, ...regionIn.params, ...areaIn.params, ...locIn.params]
+  };
+}
+
+function canAccessDvr(userId, dvrId) {
+  const f = dvrScopeFilter(userId);
+  if (f.all) return true;
+  return !!db.prepare(`SELECT 1 FROM dvr_devices d WHERE d.id = ? AND ${f.sql}`).get(dvrId, ...f.params);
+}
+
 // Bangun fragmen SQL "col IN (?,?,?)" secara parameterized dari array angka.
 // Kalau array kosong, kembalikan kondisi yang selalu FALSE (supaya OR-chain aman).
 function inClause(column, ids) {
@@ -119,4 +149,4 @@ function inClause(column, ids) {
   return { sql: `${column} IN (${ids.map(() => '?').join(',')})`, params: ids };
 }
 
-module.exports = { getEffectivePermissions, getUserScope, getRoleScope, isLocationInScope, inClause };
+module.exports = { getEffectivePermissions, getUserScope, getRoleScope, isLocationInScope, inClause, dvrScopeFilter, canAccessDvr };

@@ -10,7 +10,7 @@ const os = require('os');
 const { Cam } = require('onvif');
 const db = require('../database');
 const { authenticateToken, requireRole, requirePermission } = require('../middleware/auth');
-const { getUserScope, isLocationInScope, inClause } = require('../lib/scope');
+const { getUserScope, isLocationInScope, dvrScopeFilter, canAccessDvr } = require('../lib/scope');
 const dvrTimeSync = require('../lib/dvrTimeSync');
 
 // Password DVR tidak boleh keluar ke client — form edit mengirim password kosong = pakai yang lama.
@@ -182,6 +182,19 @@ async function ffmpegRtspSnapshot(dvr, channelNo, timeoutMs = 10000) {
 }
 
 const router = express.Router();
+
+// RBAC per region/area/lokasi: setiap route dengan :id (= id DVR) hanya boleh diakses
+// bila DVR tersebut ada dalam scope user. Berlaku untuk semua handler /:id/... di file ini.
+// Express 4 menjalankan `router.param` SEBELUM middleware route (authenticateToken), jadi
+// autentikasi dilakukan di sini dulu. Semua route :id memang wajib login.
+router.param('id', (req, res, next, id) => {
+  authenticateToken(req, res, () => {
+    if (!canAccessDvr(req.user.id, parseInt(id, 10))) {
+      return res.status(404).json({ error: 'DVR tidak ditemukan' });
+    }
+    next();
+  });
+});
 
 const { THUMBNAIL_DIR } = require('../lib/paths');
 if (!fs.existsSync(THUMBNAIL_DIR)) {
@@ -880,12 +893,13 @@ router.get('/camera-downtime', authenticateToken, (req, res) => {
   const { status, dvr_id, camera_id } = req.query;
   const limit = Math.min(parseInt(req.query.limit) || 200, 1000);
 
-  const conditions = [];
-  const params = [];
+  const sf = dvrScopeFilter(req.user.id);
+  const conditions = [sf.sql];
+  const params = [...sf.params];
   if (status === 'open') conditions.push('l.came_online_at IS NULL');
   if (dvr_id) { conditions.push('l.dvr_id = ?'); params.push(parseInt(dvr_id)); }
   if (camera_id) { conditions.push('l.camera_id = ?'); params.push(parseInt(camera_id)); }
-  const whereClause = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const whereClause = 'WHERE ' + conditions.join(' AND ');
 
   const sql = `
     SELECT l.id, l.camera_id, l.dvr_id, l.channel_no,
@@ -911,7 +925,7 @@ router.get('/camera-downtime', authenticateToken, (req, res) => {
 router.put('/camera-downtime/:logId/note', authenticateToken, (req, res) => {
   const { note } = req.body;
   const log = db.prepare('SELECT * FROM camera_downtime_log WHERE id = ?').get(req.params.logId);
-  if (!log) return res.status(404).json({ error: 'Riwayat tidak ditemukan' });
+  if (!log || !canAccessDvr(req.user.id, log.dvr_id)) return res.status(404).json({ error: 'Riwayat tidak ditemukan' });
 
   db.prepare(`
     UPDATE camera_downtime_log SET note = ?, note_by = ?, note_at = datetime('now','localtime')
@@ -927,31 +941,18 @@ router.put('/camera-downtime/:logId/note', authenticateToken, (req, res) => {
 // GET /api/dvr — daftar semua DVR (opsional filter ?region_id=)
 router.get('/', authenticateToken, (req, res) => {
   const regionId = req.query.region_id ? parseInt(req.query.region_id) : null;
-  const scope = getUserScope(req.user.id);
-  const isAdmin = req.user.role === 'superadmin' || req.user.role === 'admin' || scope.all;
+  const sf = dvrScopeFilter(req.user.id);
 
   // Join ke locations -> areas -> regions supaya tiap DVR tahu Region-nya (untuk filter & tampilan)
-  let joins = `
+  const joins = `
     FROM dvr_devices d
     LEFT JOIN locations loc ON loc.id = d.location_id
     LEFT JOIN areas ar ON ar.id = loc.area_id
     LEFT JOIN regions r ON r.id = ar.region_id
   `;
 
-  const conditions = ['d.is_active = 1'];
-  const params = [];
-
-  if (!isAdmin) {
-    joins += ` LEFT JOIN user_access ua ON ua.dvr_id = d.id AND ua.user_id = ? `;
-    params.push(req.user.id);
-
-    const regionIn = inClause('ar.region_id', scope.regionIds);
-    const areaIn = inClause('loc.area_id', scope.areaIds);
-    const locIn = inClause('loc.id', scope.locationIds);
-
-    conditions.push(`(ua.id IS NOT NULL OR ${regionIn.sql} OR ${areaIn.sql} OR ${locIn.sql})`);
-    params.push(...regionIn.params, ...areaIn.params, ...locIn.params);
-  }
+  const conditions = ['d.is_active = 1', sf.sql];
+  const params = [...sf.params];
 
   if (regionId) {
     conditions.push('r.id = ?');
@@ -959,7 +960,7 @@ router.get('/', authenticateToken, (req, res) => {
   }
 
   const sql = `
-    SELECT ${isAdmin ? '' : 'DISTINCT'} d.*,
+    SELECT d.*,
       r.id as region_id, r.name as region_name,
       (SELECT COUNT(*) FROM cameras WHERE dvr_id = d.id AND is_installed = 1) as camera_count,
       (SELECT COUNT(*) FROM cameras WHERE dvr_id = d.id AND is_installed = 1 AND status = 'online') as online_cameras
@@ -975,7 +976,11 @@ router.get('/', authenticateToken, (req, res) => {
 // GET /api/dvr/storage-all — storage semua DVR dalam satu request: { [dvr_id]: [disk, ...] }
 // Dipakai halaman Tabel DVR supaya tidak perlu 1 request per DVR.
 router.get('/storage-all', authenticateToken, (req, res) => {
-  const rows = db.prepare('SELECT * FROM dvr_storage ORDER BY dvr_id, hdd_no').all();
+  const sf = dvrScopeFilter(req.user.id);
+  const rows = db.prepare(`
+    SELECT s.* FROM dvr_storage s INNER JOIN dvr_devices d ON d.id = s.dvr_id
+    WHERE ${sf.sql} ORDER BY s.dvr_id, s.hdd_no
+  `).all(...sf.params);
   const byDvr = {};
   for (const row of rows) (byDvr[row.dvr_id] ||= []).push(row);
   res.json(byDvr);
@@ -989,47 +994,53 @@ router.get('/regions', authenticateToken, (req, res) => {
 
 // GET /api/dvr/stats — statistik ringkas
 router.get('/stats', authenticateToken, (req, res) => {
-  const total = db.prepare('SELECT COUNT(*) as c FROM dvr_devices WHERE is_active = 1').get().c;
-  const online = db.prepare("SELECT COUNT(*) as c FROM dvr_devices WHERE is_active = 1 AND status = 'online'").get().c;
-  const offline = db.prepare("SELECT COUNT(*) as c FROM dvr_devices WHERE is_active = 1 AND status = 'offline'").get().c;
+  // Semua angka & detail dibatasi ke DVR dalam scope user (alias `d` di tiap query).
+  const sf = dvrScopeFilter(req.user.id);
+  const sp = sf.params;
+
+  const total = db.prepare(`SELECT COUNT(*) as c FROM dvr_devices d WHERE d.is_active = 1 AND ${sf.sql}`).get(...sp).c;
+  const online = db.prepare(`SELECT COUNT(*) as c FROM dvr_devices d WHERE d.is_active = 1 AND d.status = 'online' AND ${sf.sql}`).get(...sp).c;
+  const offline = db.prepare(`SELECT COUNT(*) as c FROM dvr_devices d WHERE d.is_active = 1 AND d.status = 'offline' AND ${sf.sql}`).get(...sp).c;
 
   // Jumlah kamera terpasang = hitung langsung dari channel yang ditandai is_installed=1
   const totalCameras = db.prepare(`
     SELECT COUNT(*) as c FROM cameras c
     INNER JOIN dvr_devices d ON d.id = c.dvr_id
-    WHERE d.is_active = 1 AND c.is_installed = 1
-  `).get().c || 0;
+    WHERE d.is_active = 1 AND c.is_installed = 1 AND ${sf.sql}
+  `).get(...sp).c || 0;
 
   // Kamera online: hitung dari tabel cameras (status per channel dari hasil ping)
   const onlineCameras = db.prepare(`
     SELECT COUNT(*) as c FROM cameras c
     INNER JOIN dvr_devices d ON d.id = c.dvr_id
-    WHERE d.is_active = 1 AND c.status = 'online' AND c.is_installed = 1
-  `).get().c || 0;
+    WHERE d.is_active = 1 AND c.status = 'online' AND c.is_installed = 1 AND ${sf.sql}
+  `).get(...sp).c || 0;
 
   // Perhitungan terpisah kamera offline:
   // 1. Kamera offline pada DVR yang online (kamera rusak fisik/loss signal/kabel putus)
   const offlineCamerasOnOnlineDVR = db.prepare(`
     SELECT COUNT(*) as c FROM cameras c
     INNER JOIN dvr_devices d ON d.id = c.dvr_id
-    WHERE d.is_active = 1 AND d.status = 'online' AND c.status = 'offline' AND c.is_installed = 1
-  `).get().c || 0;
+    WHERE d.is_active = 1 AND d.status = 'online' AND c.status = 'offline' AND c.is_installed = 1 AND ${sf.sql}
+  `).get(...sp).c || 0;
 
   // 2. Kamera offline karena perangkat DVR-nya mati/offline (dampak dvr down)
   const offlineCamerasOnOfflineDVR = db.prepare(`
     SELECT COUNT(*) as c FROM cameras c
     INNER JOIN dvr_devices d ON d.id = c.dvr_id
-    WHERE d.is_active = 1 AND d.status = 'offline' AND c.is_installed = 1
-  `).get().c || 0;
+    WHERE d.is_active = 1 AND d.status = 'offline' AND c.is_installed = 1 AND ${sf.sql}
+  `).get(...sp).c || 0;
 
   const totalOfflineCameras = offlineCamerasOnOnlineDVR + offlineCamerasOnOfflineDVR;
 
   const totalUsers = db.prepare('SELECT COUNT(*) as c FROM users WHERE is_active = 1').get().c;
+  // Log aktivitas memuat nama DVR dari region mana pun, jadi user ber-scope hanya melihat log miliknya sendiri.
   const recentLogs = db.prepare(`
     SELECT l.*, u.username FROM activity_logs l
     LEFT JOIN users u ON u.id = l.user_id
+    ${sf.all ? '' : 'WHERE l.user_id = ?'}
     ORDER BY l.created_at DESC LIMIT 10
-  `).all();
+  `).all(...(sf.all ? [] : [req.user.id]));
 
   // Detail khusus seluruh DVR Offline untuk section DVR Offline
   // Urutkan dari yang error paling berdampak: IP real dulu (bukan 0.0.0.0), punya HDD error / kamera terdampak terbanyak, paling lama offline
@@ -1043,14 +1054,14 @@ router.get('/stats', authenticateToken, (req, res) => {
     LEFT JOIN locations loc ON loc.id = d.location_id
     LEFT JOIN areas ar ON ar.id = loc.area_id
     LEFT JOIN regions r ON r.id = ar.region_id
-    WHERE d.is_active = 1 AND d.status = 'offline'
+    WHERE d.is_active = 1 AND d.status = 'offline' AND ${sf.sql}
     ORDER BY
       (CASE WHEN d.ip_address IS NOT NULL AND d.ip_address != '' AND d.ip_address != '0.0.0.0' THEN 0 ELSE 1 END) ASC,
       hdd_errors DESC,
       total_cameras DESC,
       COALESCE(d.offline_since, d.last_check, '9999-12-31') ASC,
       d.name ASC
-  `).all();
+  `).all(...sp);
 
   // Detail seluruh kamera offline per DVR (dengan info status DVR)
   const offlineCameraDetails = db.prepare(`
@@ -1061,9 +1072,9 @@ router.get('/stats', authenticateToken, (req, res) => {
     INNER JOIN dvr_devices d ON d.id = c.dvr_id
     LEFT JOIN camera_downtime_log l ON l.camera_id = c.id AND l.came_online_at IS NULL
     LEFT JOIN users u ON u.id = l.note_by
-    WHERE d.is_active = 1 AND c.status = 'offline' AND c.is_installed = 1
+    WHERE d.is_active = 1 AND c.status = 'offline' AND c.is_installed = 1 AND ${sf.sql}
     ORDER BY (CASE WHEN d.status = 'online' THEN 0 ELSE 1 END), d.name, c.channel_no
-  `).all();
+  `).all(...sp);
 
   // HDD bermasalah: status selain 'ok' dan selain 'notexist' (tidak terpasang)
   const problemHddDetails = db.prepare(`
@@ -1072,10 +1083,10 @@ router.get('/stats', authenticateToken, (req, res) => {
            s.updated_at
     FROM dvr_storage s
     INNER JOIN dvr_devices d ON d.id = s.dvr_id
-    WHERE d.is_active = 1
+    WHERE d.is_active = 1 AND ${sf.sql}
     AND s.status NOT IN ('ok', 'notexist')
     ORDER BY (CASE WHEN d.status = 'offline' THEN 0 ELSE 1 END), (CASE WHEN s.status = 'error' THEN 0 ELSE 1 END), d.name, s.hdd_no
-  `).all();
+  `).all(...sp);
 
   res.json({
     total,
@@ -1101,32 +1112,18 @@ router.get('/all-cameras', authenticateToken, (req, res) => {
   const statusFilter = req.query.status; // 'online' | 'offline' | 'all'
   const q = req.query.q ? req.query.q.trim().toLowerCase() : '';
 
-  const scope = getUserScope(req.user.id);
-  const isAdmin = req.user.role === 'superadmin' || req.user.role === 'admin' || scope.all;
+  const sf = dvrScopeFilter(req.user.id);
 
-  let joins = `
+  const joins = `
     FROM cameras c
     INNER JOIN dvr_devices d ON d.id = c.dvr_id
     LEFT JOIN locations loc ON loc.id = d.location_id
     LEFT JOIN areas ar ON ar.id = loc.area_id
     LEFT JOIN regions r ON r.id = ar.region_id
   `;
-  if (!isAdmin) {
-    joins += ` LEFT JOIN user_access ua ON ua.dvr_id = d.id AND ua.user_id = ? `;
-  }
 
-  const conditions = ['d.is_active = 1', 'c.is_installed = 1'];
-  const params = [];
-  if (!isAdmin) {
-    params.push(req.user.id);
-
-    const regionIn = inClause('ar.region_id', scope.regionIds);
-    const areaIn = inClause('loc.area_id', scope.areaIds);
-    const locIn = inClause('loc.id', scope.locationIds);
-
-    conditions.push(`(ua.id IS NOT NULL OR ${regionIn.sql} OR ${areaIn.sql} OR ${locIn.sql})`);
-    params.push(...regionIn.params, ...areaIn.params, ...locIn.params);
-  }
+  const conditions = ['d.is_active = 1', 'c.is_installed = 1', sf.sql];
+  const params = [...sf.params];
 
   if (regionId) {
     conditions.push('r.id = ?');
@@ -1144,7 +1141,7 @@ router.get('/all-cameras', authenticateToken, (req, res) => {
 
   const whereClause = 'WHERE ' + conditions.join(' AND ');
   const sql = `
-    SELECT ${isAdmin ? '' : 'DISTINCT'} c.*,
+    SELECT c.*,
            d.name as dvr_name, d.location as dvr_location, d.ip_address as dvr_ip,
            d.port as dvr_port, d.status as dvr_status, d.protocol as dvr_protocol,
            d.device_time as dvr_device_time, d.time_diff_seconds as dvr_time_diff_seconds, d.time_synced_at as dvr_time_synced_at,
@@ -1758,17 +1755,18 @@ router.post('/sync-time-all', authenticateToken, requirePermission('canManageDvr
 
 // GET /api/dvr/time-status — ringkasan status sinkronisasi waktu seluruh DVR aktif
 router.get('/time-status', authenticateToken, (req, res) => {
+  const sf = dvrScopeFilter(req.user.id);
   const rows = db.prepare(`
     SELECT
-      id, name, ip_address, status, protocol, model,
-      device_time, time_diff_seconds, time_synced_at,
-      ntp_server, time_zone, time_mode, ntp_verified_at
-    FROM dvr_devices
-    WHERE is_active = 1
+      d.id, d.name, d.ip_address, d.status, d.protocol, d.model,
+      d.device_time, d.time_diff_seconds, d.time_synced_at,
+      d.ntp_server, d.time_zone, d.time_mode, d.ntp_verified_at
+    FROM dvr_devices d
+    WHERE d.is_active = 1 AND ${sf.sql}
     ORDER BY
-      CASE WHEN time_diff_seconds IS NULL THEN 1 ELSE 0 END,
-      ABS(COALESCE(time_diff_seconds, 0)) DESC
-  `).all();
+      CASE WHEN d.time_diff_seconds IS NULL THEN 1 ELSE 0 END,
+      ABS(COALESCE(d.time_diff_seconds, 0)) DESC
+  `).all(...sf.params);
 
   const online = rows.filter(r => r.status === 'online').length;
   const synced = rows.filter(r => r.time_diff_seconds !== null && Math.abs(r.time_diff_seconds) <= 15).length;
@@ -1837,6 +1835,10 @@ router.post('/ntp-bulk-push', authenticateToken, requirePermission('canManageDvr
     params.push(parseInt(region_id, 10));
   }
 
+  const sf = dvrScopeFilter(req.user.id);
+  sql += ` AND ${sf.sql}`;
+  params.push(...sf.params);
+
   sql += ` ORDER BY CASE WHEN d.status = 'online' THEN 0 ELSE 1 END, d.id ASC`;
   const devices = db.prepare(sql).all(...params);
 
@@ -1883,15 +1885,17 @@ router.get('/ntp-bulk-push/status', authenticateToken, (req, res) => {
 
 // GET /api/dvr/ntp-retry-queue — daftar antrian auto-retry DVR offline
 router.get('/ntp-retry-queue', authenticateToken, (req, res) => {
+  const sf = dvrScopeFilter(req.user.id);
   const rows = db.prepare(`
     SELECT q.*, d.name as dvr_name, d.ip_address, d.model, d.protocol, d.status as dvr_status
     FROM ntp_retry_queue q
     INNER JOIN dvr_devices d ON d.id = q.dvr_id
+    WHERE ${sf.sql}
     ORDER BY
       CASE q.status WHEN 'pending' THEN 0 WHEN 'exhausted' THEN 1 ELSE 2 END,
       q.updated_at DESC
     LIMIT 200
-  `).all();
+  `).all(...sf.params);
   res.json(rows);
 });
 
@@ -1904,8 +1908,12 @@ router.post('/ntp-retry-queue/process', authenticateToken, requirePermission('ca
 });
 
 // DELETE /api/dvr/ntp-retry-queue/:id — hapus item dari antrian retry
-router.delete('/ntp-retry-queue/:id', authenticateToken, requirePermission('canManageDvr'), (req, res) => {
-  db.prepare(`DELETE FROM ntp_retry_queue WHERE id = ?`).run(req.params.id);
+router.delete('/ntp-retry-queue/:queueId', authenticateToken, requirePermission('canManageDvr'), (req, res) => {
+  const item = db.prepare(`SELECT dvr_id FROM ntp_retry_queue WHERE id = ?`).get(req.params.queueId);
+  if (!item || !canAccessDvr(req.user.id, item.dvr_id)) {
+    return res.status(404).json({ error: 'Item antrian tidak ditemukan' });
+  }
+  db.prepare(`DELETE FROM ntp_retry_queue WHERE id = ?`).run(req.params.queueId);
   res.json({ message: 'Item antrian retry dihapus' });
 });
 
@@ -1915,8 +1923,10 @@ router.get('/ntp-audit-logs', authenticateToken, (req, res) => {
   const dvrId = req.query.dvr_id ? parseInt(req.query.dvr_id, 10) : null;
   const status = req.query.status || null;
 
+  const sf = dvrScopeFilter(req.user.id);
   const conds = [];
   const params = [];
+  if (!sf.all) { conds.push(`dvr_id IN (SELECT d.id FROM dvr_devices d WHERE ${sf.sql})`); params.push(...sf.params); }
   if (dvrId) { conds.push('dvr_id = ?'); params.push(dvrId); }
   if (status) { conds.push('status = ?'); params.push(status); }
 
@@ -2023,7 +2033,8 @@ async function pingSingleDevice(dvr, syncTime = true) {
 // syncTime: boolean (default true)
 // regionId: opsional, jika ingin ping wilayah tertentu saja
 // onlyOffline: boolean, jika true hanya cek DVR yang offline/unknown
-async function pingAllDevices(syncTime = true, regionId = null, onlyOffline = false) {
+// userId: bila diisi (dipicu dari UI), hanya DVR dalam scope user tsb yang dicek. Cron memanggil tanpa userId = semua DVR.
+async function pingAllDevices(syncTime = true, regionId = null, onlyOffline = false, userId = null) {
   if (pingAllState.isRunning) {
     console.log('[Ping-All] Pengecekan massal sedang berjalan, abaikan pemicu duplikat.');
     return { total: pingAllState.total, alreadyRunning: true };
@@ -2042,6 +2053,11 @@ async function pingAllDevices(syncTime = true, regionId = null, onlyOffline = fa
   }
   if (onlyOffline) {
     sql += ` AND (d.status = 'offline' OR d.status = 'unknown' OR d.status IS NULL)`;
+  }
+  if (userId) {
+    const sf = dvrScopeFilter(userId);
+    sql += ` AND ${sf.sql}`;
+    params.push(...sf.params);
   }
   // PRIORITAS ERROR:
   // 0 = offline (IP valid), 1 = unknown/null, 2 = online tapi ada HDD/kamera/waktu error, 3 = online normal, 4 = IP placeholder (0.0.0.0)
@@ -2129,6 +2145,9 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
   if (onlyOffline) {
     countSql += ` AND (d.status = 'offline' OR d.status = 'unknown' OR d.status IS NULL)`;
   }
+  const sf = dvrScopeFilter(req.user.id);
+  countSql += ` AND ${sf.sql}`;
+  countParams.push(...sf.params);
   const totalCount = db.prepare(countSql).get(...countParams).c;
 
   res.json({
@@ -2140,7 +2159,7 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
   });
 
   // Proses di background
-  pingAllDevices(syncTime, regionId, onlyOffline).catch(err => {
+  pingAllDevices(syncTime, regionId, onlyOffline, req.user.id).catch(err => {
     console.error('[Ping-All] Error in background execution:', err.message);
   });
 });
@@ -2152,14 +2171,17 @@ router.pingAllDevices = pingAllDevices;
 //  CEK TANGGAL REKAMAN / RETENSI HDD DVR (TANPA AMBIL VIDEO)
 // =============================================
 
-function buildContentSearchXml(trackId, startIso, endIso, maxResults = 1) {
+// searchID WAJIB unik per pencarian. DVR Hikvision menyimpan hasil pencarian per searchID dan
+// mengembalikan hasil lama bila ID yang sama dipakai lagi. Dulu ID-nya konstan, sehingga pencarian
+// "rekaman terbaru" menerima hasil cache pencarian "rekaman terawal" -> retensi terbaca cuma 1 hari.
+function buildContentSearchXml(trackId, startIso, endIso, maxResults = 1, position = 0) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <CMSearchDescription>
-  <searchID>C8A1B2C3-D4E5-F6A7-B8C9-D0E1F2A3B4C5</searchID>
+  <searchID>${crypto.randomUUID().toUpperCase()}</searchID>
   <trackList><trackID>${trackId}</trackID></trackList>
   <timeSpanList><timeSpan><startTime>${startIso}</startTime><endTime>${endIso}</endTime></timeSpan></timeSpanList>
   <maxResults>${maxResults}</maxResults>
-  <searchResultPostion>0</searchResultPostion>
+  <searchResultPostion>${position}</searchResultPostion>
   <metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList>
 </CMSearchDescription>`;
 }
@@ -2175,8 +2197,10 @@ function extractAllTimeSpans(xml) {
   return matches;
 }
 
-async function searchRecordingTrack(dvr, trackId, startIso, endIso, maxResults = 1) {
-  const body = buildContentSearchXml(trackId, startIso, endIso, maxResults);
+// Satu halaman hasil ContentMgmt/search. more = DVR masih punya hasil berikutnya (responseStatusStrg MORE).
+async function searchRecordingPage(dvr, trackId, startIso, endIso, maxResults, position) {
+  const body = buildContentSearchXml(trackId, startIso, endIso, maxResults, position);
+  let xml;
   if (dvr.protocol === 'psia') {
     const url = `http://${dvr.ip_address}:${dvr.port}/PSIA/ContentMgmt/search`;
     const resp = await axios.post(url, body, {
@@ -2187,10 +2211,16 @@ async function searchRecordingTrack(dvr, trackId, startIso, endIso, maxResults =
       headers: { 'Content-Type': 'application/xml', 'Accept': 'application/xml' },
       responseType: 'text'
     });
-    return extractAllTimeSpans(resp.data);
+    xml = resp.data;
+  } else {
+    xml = await isapiRequest(dvr, '/ISAPI/ContentMgmt/search', 5000, 'POST', body);
   }
-  const xml = await isapiRequest(dvr, '/ISAPI/ContentMgmt/search', 5000, 'POST', body);
-  return extractAllTimeSpans(xml);
+  const status = (extractXmlValue(String(xml || ''), 'responseStatusStrg') || '').toUpperCase();
+  return { spans: extractAllTimeSpans(xml), more: status === 'MORE' };
+}
+
+async function searchRecordingTrack(dvr, trackId, startIso, endIso, maxResults = 1) {
+  return (await searchRecordingPage(dvr, trackId, startIso, endIso, maxResults, 0)).spans;
 }
 
 const toIsoSec = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -2202,28 +2232,86 @@ function retentionDaysBetween(startTime, endTime) {
   return Math.max(1, Math.ceil((e.getTime() - s.getTime()) / 86400000));
 }
 
-// Rentang rekaman 1 track (1 kamera): span paling awal sejak 2018, lalu span terakhir
-// dalam 1 / 3 / 30 hari terakhir. null = tidak ada rekaman. Error request dilempar ke pemanggil.
+const spanTime = (s) => new Date(s).getTime() || 0;
+
+// Rentang rekaman 1 track (1 kamera): span paling awal sejak 2018, lalu span terakhir dari
+// jendela terkecil yang berisi rekaman (6 jam / 1 / 3 / 30 hari terakhir). Jendela kecil dicoba dulu
+// supaya span terbaru tidak terpotong maxResults pada DVR yang merekam per-event (banyak span pendek).
+// Urutan hasil dari DVR tidak dijamin, jadi ambil min(start) & max(end) dari semua span.
+// null = tidak ada rekaman. Error request dilempar ke pemanggil.
 async function checkTrackRecordingRange(dvr, trackId, now) {
   const futureIso = toIsoSec(new Date(now.getTime() + 86400000));
   const first = await searchRecordingTrack(dvr, trackId, '2018-01-01T00:00:00Z', futureIso, 1);
   if (!first.length) return null;
 
-  const start = first[0].startTime;
+  let start = first[0].startTime;
   let end = first[0].endTime;
-  for (const daysBack of [1, 3, 30]) {
-    const recentIso = toIsoSec(new Date(now.getTime() - daysBack * 86400000));
+  for (const s of first) {
+    if (spanTime(s.startTime) < spanTime(start)) start = s.startTime;
+    if (spanTime(s.endTime) > spanTime(end)) end = s.endTime;
+  }
+
+  for (const hoursBack of [6, 24, 72, 720]) {
+    const recentIso = toIsoSec(new Date(now.getTime() - hoursBack * 3600000));
     try {
       const spans = await searchRecordingTrack(dvr, trackId, recentIso, futureIso, 50);
       if (spans.length > 0) {
-        const candidateEnd = spans[spans.length - 1].endTime;
-        if (new Date(candidateEnd) > new Date(end)) end = candidateEnd;
+        for (const s of spans) if (spanTime(s.endTime) > spanTime(end)) end = s.endTime;
         break;
       }
     } catch (_) {}
   }
   return { start, end, days: retentionDaysBetween(start, end) };
 }
+
+// ---------- Kalender rekaman per kamera (per bulan) ----------
+
+// ISAPI/PSIA dailyDistribution: 1 request per kamera per bulan -> daftar tanggal yang punya rekaman.
+// Return Set tanggal (1..31), atau null bila respons tidak berisi <dayList> (format tidak dikenal).
+async function trackDailyDistribution(dvr, trackId, year, month) {
+  const body = `<?xml version="1.0" encoding="utf-8"?><trackDailyParam><year>${year}</year><monthOfYear>${month}</monthOfYear></trackDailyParam>`;
+  const prefix = dvr.protocol === 'psia' ? '/PSIA' : '/ISAPI';
+  const xml = await isapiRequest(dvr, `${prefix}/ContentMgmt/record/tracks/${trackId}/dailyDistribution`, 8000, 'POST', body);
+  if (typeof xml !== 'string' || !/<dayList/i.test(xml)) return null;
+  const days = new Set();
+  const dayRe = /<day>([\s\S]*?)<\/day>/gi;
+  let m;
+  while ((m = dayRe.exec(xml)) !== null) {
+    const dom = parseInt(extractXmlValue(m[1], 'dayOfMonth'), 10);
+    if (dom && /^true$/i.test(extractXmlValue(m[1], 'record') || '')) days.add(dom);
+  }
+  return days;
+}
+
+// Fallback untuk DVR tanpa dailyDistribution: cari 1 span per hari lewat ContentMgmt/search.
+// Waktu ditulis sebagai jam lokal DVR (DVR Hikvision memperlakukan waktu pencarian sebagai jam lokal).
+// Fallback bila dailyDistribution tidak didukung: cari semua span rekaman sebulan (berhalaman),
+// lalu tandai setiap tanggal yang dilewati span. Tanggal diambil dari teks waktu milik DVR sendiri
+// (Hikvision memakai jam lokal DVR walau berakhiran "Z"), jadi tidak ada konversi zona waktu.
+async function trackDaysBySearch(dvr, trackId, year, month, lastDay) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const monthKey = `${year}-${pad(month)}`;
+  const nextMonth = month === 12 ? `${year + 1}-01` : `${year}-${pad(month + 1)}`;
+  const PAGE = 50;
+  const MAX_PAGES = 40; // batas aman: 2000 span/bulan/kamera
+
+  const days = new Set();
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { spans, more } = await searchRecordingPage(dvr, trackId, `${monthKey}-01T00:00:00Z`, `${nextMonth}-01T00:00:00Z`, PAGE, page * PAGE);
+    for (const sp of spans) {
+      const startDate = sp.startTime.slice(0, 10);
+      const endDate = sp.endTime.slice(0, 10);
+      for (let d = 1; d <= lastDay; d++) {
+        const date = `${monthKey}-${pad(d)}`;
+        if (date >= startDate && date <= endDate) days.add(d);
+      }
+    }
+    if (!more || spans.length === 0) break;
+  }
+  return days;
+}
+
+const isUnsupportedErr = (e) => [400, 403, 404, 405, 501].includes(e?.response?.status);
 
 // Cek rentang rekaman tiap kamera terpasang pada 1 DVR, simpan per kamera di tabel cameras,
 // lalu simpan ringkasan DVR (rekaman terawal s/d terakhir dari semua kamera) di dvr_devices.
@@ -2323,6 +2411,74 @@ router.post('/:id/check-recording', authenticateToken, async (req, res) => {
   }
 });
 
+// GET /api/dvr/:id/recording-calendar?month=YYYY-MM — tanggal yang punya rekaman per kamera terpasang.
+// Default bulan berjalan. Tanggal setelah hari ini tidak dicek.
+router.get('/:id/recording-calendar', authenticateToken, async (req, res) => {
+  const dvr = db.prepare('SELECT * FROM dvr_devices WHERE id = ? AND is_active = 1').get(req.params.id);
+  if (!dvr) return res.status(404).json({ error: 'DVR tidak ditemukan' });
+  if (dvr.status !== 'online') return res.status(400).json({ error: 'DVR sedang offline, kalender rekaman tidak bisa dibaca' });
+  if (dvr.protocol === 'onvif') return res.status(400).json({ error: 'Protokol ONVIF tidak mendukung riwayat rekaman' });
+
+  const now = new Date();
+  const match = /^(\d{4})-(\d{2})$/.exec(req.query.month || '');
+  const year = match ? parseInt(match[1], 10) : now.getFullYear();
+  const month = match ? parseInt(match[2], 10) : now.getMonth() + 1;
+  if (month < 1 || month > 12 || year < 2018) return res.status(400).json({ error: 'Format bulan harus YYYY-MM' });
+
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
+  const isFuture = year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth() + 1);
+  const lastDay = isFuture ? 0 : isCurrentMonth ? now.getDate() : daysInMonth;
+
+  const cams = db.prepare('SELECT channel_no, name, recording_start_at, recording_end_at, retention_days FROM cameras WHERE dvr_id = ? AND is_installed = 1 ORDER BY channel_no').all(dvr.id);
+
+  // Cek dukungan dailyDistribution sekali di kamera pertama; kalau tidak didukung, semua kamera pakai fallback.
+  let source = 'dailyDistribution';
+  const results = new Map();
+  if (lastDay > 0 && cams.length) {
+    try {
+      const days = await trackDailyDistribution(dvr, cams[0].channel_no * 100 + 1, year, month);
+      if (days) results.set(cams[0].channel_no, { days });
+      else source = 'search';
+    } catch (e) {
+      if (isUnsupportedErr(e)) source = 'search';
+      else results.set(cams[0].channel_no, { error: e.message });
+    }
+
+    const pending = cams.filter((c) => !results.has(c.channel_no));
+    await runWithConcurrency(pending, 4, async (cam) => {
+      const trackId = cam.channel_no * 100 + 1;
+      try {
+        const days = source === 'search'
+          ? await trackDaysBySearch(dvr, trackId, year, month, lastDay)
+          : await trackDailyDistribution(dvr, trackId, year, month);
+        results.set(cam.channel_no, days ? { days } : { error: 'Respons DVR tidak dikenali' });
+      } catch (e) {
+        results.set(cam.channel_no, { error: e.message });
+      }
+    });
+  }
+
+  res.json({
+    month: `${year}-${String(month).padStart(2, '0')}`,
+    days_in_month: daysInMonth,
+    last_checkable_day: lastDay,
+    source,
+    cameras: cams.map((c) => {
+      const r = results.get(c.channel_no) || { days: new Set() };
+      return {
+        channel_no: c.channel_no,
+        name: c.name,
+        recording_start_at: c.recording_start_at,
+        recording_end_at: c.recording_end_at,
+        retention_days: c.retention_days,
+        days: r.days ? [...r.days].filter((d) => d <= lastDay).sort((a, b) => a - b) : [],
+        error: r.error || null
+      };
+    })
+  });
+});
+
 // GET /api/dvr/check-recording-all/status — pantau progress cek rekaman massal
 router.get('/check-recording-all/status', authenticateToken, (req, res) => {
   res.json(checkRecordingState);
@@ -2351,6 +2507,9 @@ router.post('/check-recording-all', authenticateToken, async (req, res) => {
     sql += ` AND ar.region_id = ?`;
     params.push(regionId);
   }
+  const sf = dvrScopeFilter(req.user.id);
+  sql += ` AND ${sf.sql}`;
+  params.push(...sf.params);
   sql += ` ORDER BY (CASE WHEN d.retention_checked_at IS NULL THEN 0 ELSE 1 END), d.id ASC`;
 
   const devices = db.prepare(sql).all(...params);
