@@ -2197,6 +2197,10 @@ function extractAllTimeSpans(xml) {
   return matches;
 }
 
+// ContentMgmt/search berat bagi DVR kecil: satu pencarian bisa >5 dtk, dan beberapa pencarian
+// paralel membuat semuanya timeout. Karena itu timeout longgar + pencarian per DVR dijalankan berurutan.
+const SEARCH_TIMEOUT_MS = 15000;
+
 // Satu halaman hasil ContentMgmt/search. more = DVR masih punya hasil berikutnya (responseStatusStrg MORE).
 async function searchRecordingPage(dvr, trackId, startIso, endIso, maxResults, position) {
   const body = buildContentSearchXml(trackId, startIso, endIso, maxResults, position);
@@ -2205,7 +2209,7 @@ async function searchRecordingPage(dvr, trackId, startIso, endIso, maxResults, p
     const url = `http://${dvr.ip_address}:${dvr.port}/PSIA/ContentMgmt/search`;
     const resp = await axios.post(url, body, {
       auth: { username: dvr.username, password: dvr.password },
-      timeout: 5000,
+      timeout: SEARCH_TIMEOUT_MS,
       insecureHTTPParser: true,
       httpAgent: dvrHttpAgent,
       headers: { 'Content-Type': 'application/xml', 'Accept': 'application/xml' },
@@ -2213,7 +2217,7 @@ async function searchRecordingPage(dvr, trackId, startIso, endIso, maxResults, p
     });
     xml = resp.data;
   } else {
-    xml = await isapiRequest(dvr, '/ISAPI/ContentMgmt/search', 5000, 'POST', body);
+    xml = await isapiRequest(dvr, '/ISAPI/ContentMgmt/search', SEARCH_TIMEOUT_MS, 'POST', body);
   }
   const status = (extractXmlValue(String(xml || ''), 'responseStatusStrg') || '').toUpperCase();
   return { spans: extractAllTimeSpans(xml), more: status === 'MORE' };
@@ -2251,15 +2255,14 @@ async function checkTrackRecordingRange(dvr, trackId, now) {
     if (spanTime(s.endTime) > spanTime(end)) end = s.endTime;
   }
 
+  // Error di sini dilempar: kalau ditelan, "end" tertinggal di span terawal dan retensi tersimpan 1 hari.
   for (const hoursBack of [6, 24, 72, 720]) {
     const recentIso = toIsoSec(new Date(now.getTime() - hoursBack * 3600000));
-    try {
-      const spans = await searchRecordingTrack(dvr, trackId, recentIso, futureIso, 50);
-      if (spans.length > 0) {
-        for (const s of spans) if (spanTime(s.endTime) > spanTime(end)) end = s.endTime;
-        break;
-      }
-    } catch (_) {}
+    const spans = await searchRecordingTrack(dvr, trackId, recentIso, futureIso, 50);
+    if (spans.length > 0) {
+      for (const s of spans) if (spanTime(s.endTime) > spanTime(end)) end = s.endTime;
+      break;
+    }
   }
   return { start, end, days: retentionDaysBetween(start, end) };
 }
@@ -2337,7 +2340,7 @@ async function checkDVRRecordingRange(dvr) {
 
   const results = [];
   let unsupported = 0;
-  await runWithConcurrency(cams, 4, async (cam) => {
+  await runWithConcurrency(cams, 1, async (cam) => {
     try {
       const r = await checkTrackRecordingRange(dvr, cam.channel_no * 100 + 1, now);
       saveCam.run(r ? r.start : null, r ? r.end : null, r ? r.days : 0, dvr.id, cam.channel_no);
@@ -2446,7 +2449,7 @@ router.get('/:id/recording-calendar', authenticateToken, async (req, res) => {
     }
 
     const pending = cams.filter((c) => !results.has(c.channel_no));
-    await runWithConcurrency(pending, 4, async (cam) => {
+    await runWithConcurrency(pending, source === 'search' ? 1 : 4, async (cam) => {
       const trackId = cam.channel_no * 100 + 1;
       try {
         const days = source === 'search'

@@ -195,11 +195,11 @@ function CalendarMatrix({
 
   return (
     <div className={cn('overflow-x-auto rounded-lg border border-line transition-opacity', refreshing && 'opacity-60')}>
-      <table className="border-separate border-spacing-0 text-[12px]">
+      <table className="w-full border-separate border-spacing-0 text-[12px]">
         <caption className="sr-only">Tanggal yang punya rekaman per kamera, {data.month}</caption>
         <thead>
           <tr>
-            <th scope="col" className="sticky left-0 z-10 min-w-44 border-b border-line bg-surface-2 px-3 py-1.5 text-left text-[11.5px] font-medium text-muted">
+            <th scope="col" className="sticky left-0 z-10 min-w-40 border-b border-line bg-surface-2 px-3 py-1.5 text-left text-[11.5px] font-medium text-muted">
               Kamera
             </th>
             {days.map((d) => {
@@ -274,7 +274,7 @@ function CameraRow({
             <td key={d} title={label} className={cn('border-b border-line px-px py-1 text-center group-last:border-b-0 group-hover:bg-surface-2', d === today && 'bg-accent-soft/60')}>
               <span
                 className={cn(
-                  'mx-auto grid size-5.5 place-items-center rounded-sm',
+                  'mx-auto grid size-5 place-items-center rounded-sm',
                   !checkable ? '' : has ? 'bg-ok-soft text-ok' : 'border border-dashed border-line-strong',
                 )}
               >
