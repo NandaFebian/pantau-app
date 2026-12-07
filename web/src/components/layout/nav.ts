@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   MapPin,
   MonitorPlay,
+  MonitorSmartphone,
   ScrollText,
   Server,
   ShieldCheck,
@@ -21,6 +22,8 @@ export interface NavItem {
   title: string;
   icon: LucideIcon;
   allow?: (p: Permissions) => boolean;
+  /** Link ke aplikasi lain: dibuka di tab baru, bukan route di app ini. */
+  external?: boolean;
 }
 export interface NavSection {
   label: string;
@@ -54,7 +57,20 @@ export const NAV: NavSection[] = [
       { to: '/downtime', label: 'Log Kamera Mati', title: 'Log Kamera Mati', icon: CameraOff },
     ],
   },
+  {
+    label: 'Alat',
+    items: [
+      {
+        to: 'https://192.168.170.22:443/',
+        label: 'MeshCentral',
+        title: 'MeshCentral',
+        icon: MonitorSmartphone,
+        external: true,
+        allow: (p) => p.role === 'superadmin',
+      },
+    ],
+  },
 ];
 
-export const ALL_NAV = NAV.flatMap((s) => s.items);
+export const ALL_NAV = NAV.flatMap((s) => s.items).filter((i) => !i.external);
 export const BrandIcon = Activity;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
-import { LogOut, Menu as MenuIcon, Moon, Sun, X } from 'lucide-react';
+import { ExternalLink, LogOut, Menu as MenuIcon, Moon, Sun, X } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { useStats } from '@/lib/queries';
 import { cn, initials } from '@/lib/format';
@@ -77,7 +77,21 @@ export function AppShell() {
           {sections.map((s) => (
             <div key={s.label} className="mt-3">
               <div className="eyebrow px-2 pb-1.5 text-[9.5px]! text-faint!">{s.label}</div>
-              {s.items.map((it) => (
+              {s.items.map((it) =>
+                it.external ? (
+                  <a
+                    key={it.to}
+                    href={it.to}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Buka di tab baru"
+                    className="group relative mb-px flex items-center gap-2.5 rounded-md px-2 py-[7px] text-[13px] text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+                  >
+                    <it.icon className="size-[15px] text-muted group-hover:text-ink-2" strokeWidth={1.8} />
+                    <span className="flex-1">{it.label}</span>
+                    <ExternalLink className="size-3 text-faint group-hover:text-muted" aria-label="tab baru" />
+                  </a>
+                ) : (
                 <NavLink
                   key={it.to}
                   to={it.to}
@@ -97,7 +111,8 @@ export function AppShell() {
                     </>
                   )}
                 </NavLink>
-              ))}
+                ),
+              )}
             </div>
           ))}
         </nav>
