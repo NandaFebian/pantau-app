@@ -1,4 +1,5 @@
-# Pantau — DVR Monitor
+# Pantau
+# DVR Monitor
 
 Dashboard web untuk memantau ratusan DVR Hikvision dan kamera CCTV-nya dari satu tempat. Dashboard ini menampilkan status online/offline, kondisi HDD, rentang rekaman, sinkronisasi jam, dan live view. Akses tiap user dibatasi per region, area, atau lokasi.
 
