@@ -1,163 +1,199 @@
-# 📹 DVR Monitor Dashboard
+# Pantau — DVR Monitor
 
-Dashboard monitoring DVR Hikvision — kelola 300+ perangkat dari satu tampilan.
+Dashboard web untuk memantau ratusan DVR Hikvision dan kamera CCTV-nya dari satu tempat. Dashboard ini menampilkan status online/offline, kondisi HDD, rentang rekaman, sinkronisasi jam, dan live view. Akses tiap user dibatasi per region, area, atau lokasi.
 
----
-
-## ✅ Fitur
-
-- **Dashboard** — statistik DVR online/offline, kamera aktif, log aktivitas terbaru
-- **Manajemen DVR** — tambah, edit, hapus DVR; ping cek koneksi ke ISAPI Hikvision
-- **Manajemen User** — tambah user, atur role (Viewer / Operator / Admin / Superadmin)
-- **Hak Akses** — tentukan user mana yang boleh akses DVR mana, dengan izin: View Live, Playback, PTZ
-- **Log Aktivitas** — rekam semua aksi login, tambah user, perubahan akses
+Backend: Node.js + Express + SQLite. Frontend: React 19 + TypeScript (Vite, Tailwind v4, TanStack Query).
 
 ---
 
-## 🚀 Cara Instalasi
+## Fitur
 
-### 1. Install Node.js
-Unduh dari: https://nodejs.org (pilih versi LTS, minimal v20)
+**Pemantauan**
+- **Dashboard**: ringkasan DVR dan kamera online/offline, HDD bermasalah, DVR offline (diurutkan dari dampak terbesar), bandwidth, dan log aktivitas terbaru.
+- **Tabel DVR**: daftar DVR per lokasi dengan filter wilayah, status kamera per channel, HDD, selisih jam, dan rentang rekaman.
+- **Galeri Kamera** dan **Live View**: snapshot dan stream kamera. Stream dari RTSP memakai FFmpeg bila tersedia.
+- **Log Kamera Mati**: riwayat kamera mati dan nyala, lengkap dengan catatan penyebab dari tim support.
 
-### 2. Install dependencies (backend + frontend)
+**Operasi DVR**
+- Ping satu atau semua DVR. Ping otomatis berjalan tiap 5 menit.
+- Sinkronisasi jam dan push konfigurasi NTP / zona waktu secara massal. Ada antrian retry otomatis untuk DVR yang sedang offline, dan audit log setiap perubahan.
+- **Cek rekaman**: kalender per kamera yang menandai tanggal yang punya rekaman. Rentang rekaman terawal sampai terakhir disimpan per kamera dan per DVR.
+- Kelola akun login yang tersimpan di DVR (ISAPI `Security/users`).
+- Import DVR massal dari CSV.
+
+**Administrasi**
+- **User**, **Role**, **Hak Akses**, dan **Lokasi** (hierarki Region → Area → Lokasi).
+- **Layout CCTV (PDF)**: denah CCTV yang diambil dari NAS QNAP.
+- **MeshCentral**: link di sidebar, hanya untuk `superadmin`.
+
+**Protokol DVR:** ISAPI (Hikvision), PSIA (firmware Hikvision lama), dan ONVIF (status dasar saja; riwayat rekaman tidak didukung).
+
+---
+
+## Kebutuhan
+
+- Node.js **v20+** (LTS).
+- Server berada di jaringan yang bisa menjangkau IP DVR (HTTP port DVR, dan RTSP 554 untuk live view).
+- Opsional: **FFmpeg** di `PATH` untuk snapshot dan live view lewat RTSP.
+
+---
+
+## Instalasi
+
 ```bash
-cd dvr-dashboard
-npm install
-npm run web:install
-```
+git clone https://github.com/NandaFebian/pantau-app.git
+cd pantau-app
 
-### 3. Build frontend
-```bash
-npm run build
-```
-Jalankan ulang setiap ada perubahan di folder `web/`. Hasil build ada di `web/dist` (tidak masuk git).
+npm install            # dependency backend
+npm run web:install    # dependency frontend
+npm run build          # build frontend ke web/dist
 
-### 4. Siapkan konfigurasi
-```bash
-cp .env.example .env   # lalu isi JWT_SECRET dll. (lihat bagian Konfigurasi)
-```
-
-### 5. Jalankan server
-```bash
+cp .env.example .env   # lalu isi JWT_SECRET (lihat Konfigurasi)
 npm start
 ```
-Buka **http://localhost:3002**.
 
-### Mode pengembangan frontend
-```bash
-npm start          # terminal 1 — backend di port 3002
-npm run web:dev    # terminal 2 — Vite di http://localhost:5173 (hot reload, /api di-proxy ke 3002)
-```
+Buka `http://localhost:3002` (atau port sesuai `PORT`).
 
-**Login default:**
-- Username: `admin`
-- Password: `admin123`
+**Login pertama:** user `admin` dengan password dari `ADMIN_INITIAL_PASSWORD`. Kalau variabel itu kosong, passwordnya `admin123`.
 
-> ⚠️ **Ganti password admin setelah login pertama!**
+> ⚠️ Segera ganti password `admin` setelah login pertama.
 
----
-
-## 📁 Struktur Folder
-
-```
-dvr-dashboard/
-├── server.js              — Entry point: HTTP server + job terjadwal
-├── dvr_monitor.db         — Database SQLite (dibuat otomatis; env DB_PATH untuk lokasi lain)
-├── server/                — Backend (Express)
-│   ├── app.js             — Konfigurasi Express (middleware, route API, penyajian frontend)
-│   ├── database.js        — Setup & migrasi SQLite
-│   ├── jobs/scheduler.js  — Auto-ping 5 mnt, sync waktu 10 mnt, retry NTP 1 mnt
-│   ├── middleware/        — JWT auth & izin, gzip (aman untuk stream MJPEG)
-│   ├── routes/            — Endpoint REST /api/* (auth, dvr, users, access, roles, lokasi, qnap)
-│   └── lib/               — Klien ISAPI/ONVIF, sinkron waktu, QNAP, bandwidth, scope
-├── web/                   — Frontend React 19 + TypeScript (Vite, Tailwind v4, TanStack Query)
-│   └── src/
-│       ├── features/      — Satu folder per halaman (dashboard, dvr, gallery, live, …)
-│       ├── components/    — Komponen bersama (layout, kamera, UI primitif)
-│       ├── lib/           — Klien API, tipe data, query hooks, formatter
-│       └── auth/          — Sesi login & izin
-├── public/thumbnails/     — Snapshot kamera (dibuat otomatis, dibersihkan tiap jam)
-├── scripts/               — Utilitas CLI (import DVR dari CSV, pembersihan thumbnail)
-└── docs/                  — Panduan pengguna (.docx)
-```
-
-**Import DVR massal dari CSV:** `node scripts/import-dvr.js daftar-dvr.csv --dry-run`
-
-**Pembersihan thumbnail:** berjalan otomatis tiap jam (file kamera yang sudah dihapus, placeholder lama, snapshot > `THUMBNAIL_MAX_AGE_DAYS`, sisa file temp FFmpeg). Manual: `npm run cleanup:thumbnails -- --dry-run`
-
----
-
-## 🔐 Role & Hak Akses
-
-| Role        | Dashboard | Lihat DVR | Kelola DVR | Kelola User | Atur Akses |
-|-------------|-----------|-----------|------------|-------------|------------|
-| Viewer      | ✓         | ✓ (terbatas) | ✗       | ✗           | ✗          |
-| Operator    | ✓         | ✓         | ✗          | ✗           | ✗          |
-| Admin       | ✓         | ✓         | ✓          | ✓           | ✓          |
-| Superadmin  | ✓         | ✓         | ✓          | ✓           | ✓          |
-
----
-
-## 🔌 Koneksi ke DVR Hikvision
-
-Dashboard ini terhubung ke DVR Hikvision via **ISAPI** (HTTP REST API bawaan Hikvision).
-
-Pastikan:
-1. DVR dan server ada di jaringan yang sama (LAN)
-2. HTTP access di DVR diaktifkan (port 80 atau sesuai setting)
-3. Username & password DVR diisi dengan benar saat menambah DVR
-4. Coba tombol **🔄 Ping** untuk verifikasi koneksi
-
----
-
-## ⚙️ Konfigurasi
-
-Semua konfigurasi & rahasia diatur lewat file **`.env`** (tidak masuk git). Template lengkap ada di [`.env.example`](.env.example).
+### Mode pengembangan
 
 ```bash
-cp .env.example .env
-# buat JWT_SECRET acak:
-node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+npm run dev        # terminal 1: backend dengan auto-reload (nodemon), port 3002
+npm run web:dev    # terminal 2: Vite di http://localhost:5173, /api di-proxy ke 3002
+npm run typecheck  # cek tipe TypeScript frontend
 ```
 
-| Variabel | Keterangan |
-|---|---|
-| `JWT_SECRET` | **Wajib di produksi.** Secret token login. Jika kosong (mode dev), dibuat acak tiap start → semua user ter-logout saat restart. |
-| `NODE_ENV` | Set `production` agar server menolak start tanpa `JWT_SECRET`. |
-| `PORT` | Port HTTP (default `3002`). |
-| `ADMIN_INITIAL_PASSWORD` | Password awal user `admin`, hanya saat database pertama dibuat (default `admin123`). |
-| `DB_PATH` | Lokasi file SQLite (default `dvr_monitor.db` di root). |
-| `QNAP_HOST`, `QNAP_USER`, `QNAP_PASS`, … | Koneksi NAS QNAP untuk fitur Layout PDF. Kosong = fitur nonaktif. |
-| `THUMBNAIL_MAX_AGE_DAYS` | Snapshot kamera lebih tua dari N hari dihapus & diambil ulang saat dilihat (default `30`, `0` = nonaktif). |
-| `THUMBNAIL_DIR` | Lokasi folder thumbnail (default `public/thumbnails`). |
-
-Variabel yang sudah diset di environment sistem (PM2, systemd, Docker) tidak ditimpa oleh `.env`.
-
-> 🔒 Jangan pernah commit `.env`, file database (`*.db`), maupun folder thumbnail — semuanya sudah ada di `.gitignore`.
+Saat dijalankan, server ikut menjalankan job terjadwal yang menghubungi DVR asli (ping, sinkronisasi jam). Untuk percobaan yang tidak boleh menyentuh data produksi, arahkan `DB_PATH` ke salinan database.
 
 ---
 
-## 🔄 Jalankan Otomatis (opsional)
+## Deploy & update
 
-Agar server jalan otomatis saat komputer restart, gunakan **PM2**:
+Alur yang dipakai: ubah dan uji di lokal → push ke GitHub → pull di server.
+
+Di server:
+
+```bash
+git pull
+npm install && npm run web:install   # bila ada dependency baru
+npm run build                        # bila ada perubahan di web/
+pm2 restart dvr-dashboard            # atau cara restart yang dipakai
+```
+
+Migrasi database berjalan otomatis saat server start (`server/database.js`).
+
+Contoh menjalankan server dengan PM2 agar ikut menyala setelah reboot:
+
 ```bash
 npm install -g pm2
 pm2 start server.js --name dvr-dashboard
-pm2 startup
-pm2 save
+pm2 startup && pm2 save
 ```
 
 ---
 
-## 📞 Troubleshooting
+## Konfigurasi
 
-**"Cannot connect to DVR"**
-- Cek IP address DVR bisa di-ping dari server
-- Pastikan port HTTP DVR terbuka (coba akses `http://IP_DVR` di browser)
-- Cek username/password DVR sudah benar
+Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.example). Variabel yang sudah diset oleh environment sistem (PM2, systemd) tidak ditimpa oleh `.env`.
 
-**"Module not found"**
-- Jalankan `npm install` ulang
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `JWT_SECRET` | acak tiap start | **Wajib di produksi.** Tanpa nilai ini semua user ter-logout setiap restart. Buat dengan `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. |
+| `NODE_ENV` | – | Bila `production`, server menolak start tanpa `JWT_SECRET`. |
+| `PORT` | `3002` | Port HTTP. |
+| `ADMIN_INITIAL_PASSWORD` | `admin123` | Password awal `admin`, hanya dipakai saat database pertama kali dibuat. |
+| `DB_PATH` | `dvr_monitor.db` di root | Lokasi file SQLite. |
+| `THUMBNAIL_MAX_AGE_DAYS` | `30` | Snapshot yang lebih tua dari N hari diambil ulang. `0` = tidak berdasarkan umur. |
+| `THUMBNAIL_DIR` | `public/thumbnails` | Folder snapshot kamera. |
+| `LOG_RETENTION_DAYS` | `180` | Umur maksimal log aktivitas, audit NTP, dan riwayat downtime yang sudah selesai. `0` = simpan selamanya. |
+| `BACKUP_KEEP` | `7` | Jumlah backup harian database yang disimpan. `0` = backup nonaktif. |
+| `BACKUP_DIR` | `backups/` | Lokasi backup harian. |
+| `QNAP_PROTOCOL`, `QNAP_HOST`, `QNAP_FTP_PORT`, `QNAP_FTP_ROOT`, `QNAP_USER`, `QNAP_PASS` | – | Koneksi NAS untuk Layout CCTV. Kosongkan bila tidak dipakai. |
 
-**Database error**
-- Hapus file `dvr_monitor.db` (di root project) dan restart server (data akan di-reset)
+> 🔒 Jangan commit `.env`, file `*.db`, folder thumbnail, atau backup. Semuanya sudah ada di `.gitignore`.
+
+---
+
+## Role & hak akses
+
+Izin diatur di halaman **Role**. Setiap role punya izin: kelola DVR, kelola user, kelola lokasi, dan akses semua lokasi. `superadmin` dan `admin` selalu punya semua izin.
+
+Data yang terlihat oleh user dibatasi oleh **scope lokasi**:
+
+1. **Scope per user** (halaman Hak Akses), berupa region, area, atau lokasi tertentu. Bila diisi, scope ini **menggantikan** scope role.
+2. **Scope role**, dipakai sebagai default bila user belum punya scope sendiri.
+3. **Akses semua lokasi**, dari role atau dari user, membuka semua DVR.
+
+Scope berlaku di semua endpoint DVR: daftar, statistik dashboard, kamera, live view, cek rekaman, NTP, dan log downtime. DVR di luar scope dibalas `404`. Aturannya ada di `server/lib/scope.js` (`dvrScopeFilter`, `canAccessDvr`).
+
+---
+
+## Job terjadwal
+
+Diatur di `server/jobs/scheduler.js`:
+
+| Jadwal | Job |
+|---|---|
+| tiap 5 menit | Ping semua DVR, update status kamera dan HDD |
+| tiap 10 menit | Sinkronisasi jam DVR |
+| tiap 1 menit | Proses antrian retry NTP |
+| tiap jam (menit 17) | Bersihkan thumbnail |
+| 02:30 setiap hari | Perawatan database: hapus log lama, backup |
+
+---
+
+## Struktur folder
+
+```
+pantau-app/
+├── server.js               Entry point: HTTP server + scheduler
+├── server/
+│   ├── app.js              Konfigurasi Express, mount route /api/*, sajikan web/dist
+│   ├── database.js         Skema & migrasi SQLite
+│   ├── env.js              Pemuat .env
+│   ├── middleware/         Auth JWT, cek izin, kompresi
+│   ├── routes/             auth, dvr, users, access, roles, regions, areas, locations, qnap
+│   ├── lib/                scope (RBAC), dvrTimeSync, qnapClient, bandwidthTracker, paths
+│   └── jobs/               scheduler, dbMaintenance, thumbnailCleanup
+├── web/src/
+│   ├── features/           Satu folder per halaman (dashboard, dvr, gallery, live, …)
+│   ├── components/         Layout, komponen kamera, UI primitif
+│   ├── lib/                Klien API, tipe, query hooks, formatter
+│   └── auth/               Sesi login & izin
+├── scripts/                import-dvr.js, cleanup-thumbnails.js
+├── public/thumbnails/      Snapshot kamera (dibuat otomatis)
+└── docs/                   Panduan pengguna (.docx)
+```
+
+---
+
+## Utilitas
+
+```bash
+node scripts/import-dvr.js daftar-dvr.csv --dry-run   # import DVR massal dari CSV
+npm run cleanup:thumbnails -- --dry-run               # bersihkan thumbnail manual
+```
+
+Template CSV bisa diunduh dari tombol **Import CSV** di Tabel DVR.
+
+---
+
+## Troubleshooting
+
+**DVR offline atau "tidak ada respons"**
+- Pastikan IP DVR bisa dijangkau dari **server**, bukan hanya dari komputer Anda.
+- Buka `http://IP_DVR:PORT` dari jaringan server dan pastikan halaman login DVR muncul.
+- Pesan "login ditolak (401/403)" berarti username atau password DVR di dashboard salah.
+
+**Rentang rekaman tidak sesuai dengan web DVR**
+- Buka kalender rekaman (tombol tanggal di kolom Rekaman), lalu pilih **Perbarui rentang**.
+- DVR yang lambat bisa timeout saat pencarian rekaman. Coba lagi saat beban DVR rendah.
+
+**Semua user ter-logout setiap restart**
+- `JWT_SECRET` belum diisi di `.env`.
+
+**Database rusak**
+- Hentikan server, salin backup terbaru dari `BACKUP_DIR` ke `DB_PATH`, lalu start ulang. Jangan menghapus database: semua data DVR, user, dan riwayat akan hilang.
