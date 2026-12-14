@@ -1,0 +1,29 @@
+
+name: Deploy Pantau Production
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: pantau-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to DashboardWIFI
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+      - pantau
+      - production
+
+    steps:
+      - name: Deploy Pantau
+        run: /usr/local/bin/deploy-pantau.sh
