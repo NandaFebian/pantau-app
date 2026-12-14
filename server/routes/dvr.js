@@ -2166,6 +2166,8 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
 
 // Expose fungsi ini supaya bisa dipanggil dari server.js (scheduler cron)
 router.pingAllDevices = pingAllDevices;
+// Dipakai routes/acs.js (Access Control Hikvision) untuk request ISAPI dengan Basic/Digest auth.
+router.isapiRequest = isapiRequest;
 
 // =============================================
 //  CEK TANGGAL REKAMAN / RETENSI HDD DVR (TANPA AMBIL VIDEO)

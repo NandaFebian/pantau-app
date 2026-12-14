@@ -8,6 +8,7 @@ import {
   MapPin,
   MonitorPlay,
   MonitorSmartphone,
+  DoorOpen,
   ScrollText,
   Server,
   ShieldCheck,
@@ -60,6 +61,7 @@ export const NAV: NavSection[] = [
   {
     label: 'Alat',
     items: [
+      { to: '/acs', label: 'Access Control', title: 'Access Control', icon: DoorOpen, allow: (p) => p.role === 'superadmin' },
       {
         to: 'https://192.168.170.22:443/',
         label: 'MeshCentral',

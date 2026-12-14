@@ -18,6 +18,7 @@ const AccessPage = lazy(() => import('@/features/access/AccessPage').then((m) =>
 const RolesPage = lazy(() => import('@/features/roles/RolesPage').then((m) => ({ default: m.RolesPage })));
 const LocationsPage = lazy(() => import('@/features/locations/LocationsPage').then((m) => ({ default: m.LocationsPage })));
 const ActivityLogPage = lazy(() => import('@/features/logs/LogsPages').then((m) => ({ default: m.ActivityLogPage })));
+const AcsPage = lazy(() => import('@/features/acs/AcsPage').then((m) => ({ default: m.AcsPage })));
 const DowntimeLogPage = lazy(() => import('@/features/logs/LogsPages').then((m) => ({ default: m.DowntimeLogPage })));
 
 function Guard({ allow, children }: { allow: (p: Permissions) => boolean; children: ReactNode }) {
@@ -47,6 +48,7 @@ function AuthedApp() {
                   <Route path="locations" element={<Guard allow={(p) => p.canManageLocations}><LocationsPage /></Guard>} />
                   <Route path="logs" element={<ActivityLogPage />} />
                   <Route path="downtime" element={<DowntimeLogPage />} />
+                  <Route path="acs" element={<Guard allow={(p) => p.role === 'superadmin'}><AcsPage /></Guard>} />
                   {/* Kompatibilitas link lama */}
                   <Route path="live.html" element={<Navigate to="/live" replace />} />
                   <Route path="index.html" element={<Navigate to="/" replace />} />

@@ -24,6 +24,7 @@ const routes = {
   '/api/areas': require('./routes/areas'),
   '/api/roles': require('./routes/roles'),
   '/api/qnap': require('./routes/qnap'),
+  '/api/acs': require('./routes/acs'),
 };
 
 // Guard: tiap file route harus meng-export Express Router (function), bukan object.

@@ -25,6 +25,7 @@ Backend: Node.js + Express + SQLite. Frontend: React 19 + TypeScript (Vite, Tail
 **Administrasi**
 - **User**, **Role**, **Hak Akses**, dan **Lokasi** (hierarki Region → Area → Lokasi).
 - **Layout CCTV (PDF)**: denah CCTV yang diambil dari NAS QNAP.
+- **Access Control**: aktivitas keluar-masuk, pengguna, kartu, dan semua data status perangkat Hikvision access control. Hanya untuk `superadmin`.
 - **MeshCentral**: link di sidebar, hanya untuk `superadmin`.
 
 **Protokol DVR:** ISAPI (Hikvision), PSIA (firmware Hikvision lama), dan ONVIF (status dasar saja; riwayat rekaman tidak didukung).
@@ -112,6 +113,7 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 | `LOG_RETENTION_DAYS` | `180` | Umur maksimal log aktivitas, audit NTP, dan riwayat downtime yang sudah selesai. `0` = simpan selamanya. |
 | `BACKUP_KEEP` | `7` | Jumlah backup harian database yang disimpan. `0` = backup nonaktif. |
 | `BACKUP_DIR` | `backups/` | Lokasi backup harian. |
+| `ACS_HOST`, `ACS_PORT`, `ACS_USER`, `ACS_PASS`, `ACS_TZ` | – | Perangkat Hikvision access control untuk menu Access Control. `ACS_TZ` default `+08:00`. |
 | `QNAP_PROTOCOL`, `QNAP_HOST`, `QNAP_FTP_PORT`, `QNAP_FTP_ROOT`, `QNAP_USER`, `QNAP_PASS` | – | Koneksi NAS untuk Layout CCTV. Kosongkan bila tidak dipakai. |
 
 > 🔒 Jangan commit `.env`, file `*.db`, folder thumbnail, atau backup. Semuanya sudah ada di `.gitignore`.
@@ -156,7 +158,7 @@ pantau-app/
 │   ├── database.js         Skema & migrasi SQLite
 │   ├── env.js              Pemuat .env
 │   ├── middleware/         Auth JWT, cek izin, kompresi
-│   ├── routes/             auth, dvr, users, access, roles, regions, areas, locations, qnap
+│   ├── routes/             auth, dvr, acs, users, access, roles, regions, areas, locations, qnap
 │   ├── lib/                scope (RBAC), dvrTimeSync, qnapClient, bandwidthTracker, paths
 │   └── jobs/               scheduler, dbMaintenance, thumbnailCleanup
 ├── web/src/
