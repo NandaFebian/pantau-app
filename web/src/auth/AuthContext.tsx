@@ -9,7 +9,6 @@ interface AuthState {
   perms: Permissions | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
-  /** Bisa edit nama kamera (UI lama: canManageDvr atau role admin/superadmin). */
   canEditCamera: boolean;
   isSuperadmin: boolean;
   isAdminRole: boolean;
