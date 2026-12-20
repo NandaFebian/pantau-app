@@ -2166,6 +2166,7 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
 
 // Expose fungsi ini supaya bisa dipanggil dari server.js (scheduler cron)
 router.pingAllDevices = pingAllDevices;
+router.pingSingleDevice = pingSingleDevice;
 // Dipakai routes/acs.js (Access Control Hikvision) untuk request ISAPI dengan Basic/Digest auth.
 router.isapiRequest = isapiRequest;
 
