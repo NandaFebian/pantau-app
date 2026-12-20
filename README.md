@@ -28,6 +28,9 @@ Backend: Node.js + Express + SQLite. Frontend: React 19 + TypeScript (Vite, Tail
 - **Access Control**: aktivitas keluar-masuk, pengguna, kartu, dan semua data status perangkat Hikvision access control. Hanya untuk `superadmin`.
 - **MeshCentral**: link di sidebar, hanya untuk `superadmin`.
 
+**Layar TV lobby**
+- Halaman `/lobby` untuk TV kantor: ringkasan status semua DVR dan kamera kunci yang berganti otomatis. Tanpa login, memakai key. Lihat [Layar TV lobby](#layar-tv-lobby).
+
 **Protokol DVR:** ISAPI (Hikvision), PSIA (firmware Hikvision lama), dan ONVIF (status dasar saja; riwayat rekaman tidak didukung).
 
 ---
@@ -114,6 +117,10 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 | `BACKUP_KEEP` | `7` | Jumlah backup harian database yang disimpan. `0` = backup nonaktif. |
 | `BACKUP_DIR` | `backups/` | Lokasi backup harian. |
 | `ACS_HOST`, `ACS_PORT`, `ACS_USER`, `ACS_PASS`, `ACS_TZ` | – | Perangkat Hikvision access control untuk menu Access Control. `ACS_TZ` default `+08:00`. |
+| `LOBBY_TOKEN` | – | Key halaman TV `/lobby`. Kosong = API lobby nonaktif (503). |
+| `LOBBY_ALLOWED_IPS` | – | Daftar IP (pisah koma) yang boleh mengakses API lobby. Kosong = semua IP. |
+| `LOBBY_POLL_MS` | `30000` | Interval pembaruan cache ringkasan lobby (minimum 5000). |
+| `STREAM_BASE_URL` | – | URL go2rtc untuk kamera lobby. Kosong = stream MJPEG bawaan (FFmpeg). |
 | `QNAP_PROTOCOL`, `QNAP_HOST`, `QNAP_FTP_PORT`, `QNAP_FTP_ROOT`, `QNAP_USER`, `QNAP_PASS` | – | Koneksi NAS untuk Layout CCTV. Kosongkan bila tidak dipakai. |
 
 > 🔒 Jangan commit `.env`, file `*.db`, folder thumbnail, atau backup. Semuanya sudah ada di `.gitignore`.
@@ -134,6 +141,29 @@ Scope berlaku di semua endpoint DVR: daftar, statistik dashboard, kamera, live v
 
 ---
 
+## Layar TV lobby
+
+Halaman `/lobby` menampilkan ringkasan untuk TV kantor: kamera online, DVR bermasalah, HDD error, dan bandwidth server dashboard. Bila ada kamera kunci, halaman bergantian menampilkan ringkasan (20 dtk) dan grid kamera (30 dtk). Data dibaca dari cache di server, jadi TV tidak pernah menghubungi DVR secara langsung.
+
+1. Buat key, lalu isi `LOBBY_TOKEN` di `.env` dan restart server:
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+   ```
+   Opsional: batasi IP TV dengan `LOBBY_ALLOWED_IPS=192.168.1.50`.
+2. Pilih kamera kunci: buka **Tabel DVR → Edit DVR**, lalu klik ikon TV di channel yang ingin tampil. Angka di sebelahnya menentukan urutan.
+3. Buka di TV: `http://<server>:<port>/lobby?key=<LOBBY_TOKEN>`
+
+Chrome mode kiosk (layar penuh, tanpa kursor dan bilah alamat):
+```bash
+chrome --kiosk --autoplay-policy=no-user-gesture-required "http://server/lobby?key=xxx"
+```
+
+Kamera lobby memakai stream MJPEG bawaan (sub-stream, 5 fps) dan berbagi batas 12 stream bersamaan dengan Live View. Untuk banyak kamera, pasang [go2rtc](https://github.com/AlexxIT/go2rtc), isi `STREAM_BASE_URL`, lalu beri nama stream `dvr<dvrId>_ch<channel>` di `go2rtc.yaml` (contoh: [`go2rtc.example.yaml`](go2rtc.example.yaml)).
+
+> 🔒 Key ikut terlihat di URL. Anggap URL TV sebagai rahasia, dan ganti `LOBBY_TOKEN` bila bocor.
+
+---
+
 ## Job terjadwal
 
 Diatur di `server/jobs/scheduler.js`:
@@ -145,6 +175,7 @@ Diatur di `server/jobs/scheduler.js`:
 | tiap 1 menit | Proses antrian retry NTP |
 | tiap jam (menit 17) | Bersihkan thumbnail |
 | 02:30 setiap hari | Perawatan database: hapus log lama, backup |
+| tiap `LOBBY_POLL_MS` (30 dtk) | Cache ringkasan layar lobby (`server/lib/lobbyPoller.js`); hanya DVR yang punya kamera lobby yang dicek langsung |
 
 ---
 

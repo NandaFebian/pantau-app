@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Info, Plus, Server } from 'lucide-react';
+import { Info, Plus, Server, Tv } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button, Callout, Field } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/feedback';
@@ -12,9 +12,13 @@ import { AddLocationModal } from '@/features/locations/AddLocationModal';
 interface ChannelState {
   on: boolean;
   name: string;
+  /** Tampil di layar TV lobby (/lobby) + urutannya. Hanya untuk DVR yang sudah ada. */
+  lobby: boolean;
+  lobbyOrder: number;
 }
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+const newChannel = (ch: number): ChannelState => ({ on: true, name: `Kamera ${ch}`, lobby: false, lobbyOrder: 0 });
 
 export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
@@ -38,23 +42,33 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
 
   const [channels, setChannels] = useState<Record<number, ChannelState>>(() =>
-    Object.fromEntries(range(dvr?.channel_count || 8).map((ch) => [ch, { on: true, name: `Kamera ${ch}` }])),
+    Object.fromEntries(range(dvr?.channel_count || 8).map((ch) => [ch, newChannel(ch)])),
   );
 
-  // Edit: ambil status terpasang & nama tiap channel
+  // Status lobby per channel saat modal dibuka → hanya yang berubah yang dikirim saat simpan.
+  const [initialLobby, setInitialLobby] = useState<Record<number, { lobby: boolean; lobbyOrder: number }>>({});
+
+  // Edit: ambil status terpasang, nama & status lobby tiap channel
   useEffect(() => {
     if (!dvr) return;
     api<Camera[]>(`/api/dvr/${dvr.id}/cameras`)
       .then((cams) => {
         const byCh = new Map(cams.map((c) => [c.channel_no, c]));
-        setChannels(Object.fromEntries(range(dvr.channel_count).map((ch) => [ch, { on: !!byCh.get(ch)?.is_installed, name: byCh.get(ch)?.name ?? `Kamera ${ch}` }])));
+        const next = Object.fromEntries(
+          range(dvr.channel_count).map((ch) => {
+            const c = byCh.get(ch);
+            return [ch, { on: !!c?.is_installed, name: c?.name ?? `Kamera ${ch}`, lobby: !!c?.is_lobby, lobbyOrder: c?.lobby_order ?? 0 }];
+          }),
+        );
+        setChannels(next);
+        setInitialLobby(Object.fromEntries(Object.entries(next).filter(([ch]) => byCh.has(Number(ch))).map(([ch, v]) => [ch, { lobby: v.lobby, lobbyOrder: v.lobbyOrder }])));
       })
       .catch(() => {});
   }, [dvr]);
 
   const changeCount = (n: number) => {
     set('channel_count', n);
-    setChannels((prev) => Object.fromEntries(range(n).map((ch) => [ch, prev[ch] || { on: true, name: `Kamera ${ch}` }])));
+    setChannels((prev) => Object.fromEntries(range(n).map((ch) => [ch, prev[ch] || newChannel(ch)])));
   };
   const setAll = (on: boolean) => setChannels((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, { ...v, on }])));
 
@@ -81,8 +95,18 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
     };
     setSaving(true);
     try {
-      if (dvr) await api(`/api/dvr/${dvr.id}`, { method: 'PUT', body });
-      else await api('/api/dvr', { method: 'POST', body });
+      if (dvr) {
+        await api(`/api/dvr/${dvr.id}`, { method: 'PUT', body });
+        // Kamera yang status lobby-nya berubah (hanya channel yang sudah ada di database)
+        const lobbyChanges = Object.entries(initialLobby).filter(([ch, init]) => {
+          const c = channels[Number(ch)];
+          return c && Number(ch) <= f.channel_count && (c.lobby !== init.lobby || (c.lobby && c.lobbyOrder !== init.lobbyOrder));
+        });
+        for (const [ch] of lobbyChanges) {
+          const c = channels[Number(ch)];
+          await api(`/api/dvr/${dvr.id}/cameras/${ch}/lobby`, { method: 'PUT', body: { is_lobby: c.lobby, lobby_order: c.lobbyOrder } });
+        }
+      } else await api('/api/dvr', { method: 'POST', body });
       toast(dvr ? 'DVR berhasil diperbarui' : 'DVR berhasil ditambahkan', 'success');
       onSaved();
       onClose();
@@ -171,6 +195,11 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
             <span className="font-mono text-[11px] text-muted">
               {installedCount}/{f.channel_count} terpasang
             </span>
+            {dvr && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-muted">
+                <Tv className="size-3" /> = tampilkan di Lobby
+              </span>
+            )}
             <select className="field h-7! w-auto! py-0! text-[12px]!" value={f.channel_count} onChange={(e) => changeCount(parseInt(e.target.value))}>
               {[4, 8, 16, 32].map((n) => (
                 <option key={n} value={n}>
@@ -189,7 +218,8 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
           </div>
           <div className="grid max-h-60 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-1.5 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
             {range(f.channel_count).map((ch) => {
-              const c = channels[ch] || { on: false, name: `Kamera ${ch}` };
+              const c = channels[ch] || { ...newChannel(ch), on: false };
+              const lobbyAvailable = ch in initialLobby; // kamera sudah tersimpan di database
               return (
                 <div key={ch} className={cn('flex items-center gap-2 rounded-md border bg-surface px-2 py-1.5', c.on ? 'border-line' : 'border-transparent opacity-60')}>
                   <label className="flex w-[58px] shrink-0 cursor-pointer items-center gap-1.5 font-mono text-[11.5px]">
@@ -203,6 +233,34 @@ export function DvrFormModal({ dvr, onClose, onSaved }: { dvr: Dvr | null; onClo
                     placeholder={`Kamera ${ch}`}
                     onChange={(e) => setChannels((p) => ({ ...p, [ch]: { ...c, name: e.target.value } }))}
                   />
+                  {lobbyAvailable && c.lobby && (
+                    <input
+                      type="number"
+                      min={0}
+                      max={9999}
+                      aria-label={`Urutan lobby CH${ch}`}
+                      title="Urutan tampil di layar lobby"
+                      className="field w-12! shrink-0 px-1! py-1! text-center font-mono text-[11px]!"
+                      value={c.lobbyOrder}
+                      onChange={(e) => setChannels((p) => ({ ...p, [ch]: { ...c, lobbyOrder: Math.max(0, Math.min(9999, parseInt(e.target.value) || 0)) } }))}
+                    />
+                  )}
+                  {lobbyAvailable && (
+                    <button
+                      type="button"
+                      disabled={!c.on}
+                      aria-pressed={c.lobby}
+                      aria-label={`Tampilkan CH${ch} di Lobby`}
+                      title={c.lobby ? 'Tampil di layar lobby — klik untuk sembunyikan' : 'Tampilkan di Lobby'}
+                      onClick={() => setChannels((p) => ({ ...p, [ch]: { ...c, lobby: !c.lobby } }))}
+                      className={cn(
+                        'grid size-7 shrink-0 place-items-center rounded-md border transition-colors disabled:opacity-40',
+                        c.lobby ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]' : 'border-line text-muted hover:text-ink-2',
+                      )}
+                    >
+                      <Tv className="size-3.5" />
+                    </button>
+                  )}
                 </div>
               );
             })}

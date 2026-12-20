@@ -54,7 +54,7 @@ router.get('/config', (req, res) => {
   const rows = db.prepare(`
     SELECT c.id, c.dvr_id, c.channel_no, c.name, d.name AS dvr_name
     FROM cameras c JOIN dvr_devices d ON d.id = c.dvr_id
-    WHERE c.is_lobby = 1 AND d.is_active = 1
+    WHERE c.is_lobby = 1 AND c.is_installed = 1 AND d.is_active = 1
     ORDER BY c.lobby_order, c.id
   `).all();
   res.json({
@@ -75,7 +75,7 @@ router.get('/stream/:cameraId', (req, res) => {
   const cam = Number.isInteger(id)
     ? db.prepare(`
         SELECT c.dvr_id, c.channel_no FROM cameras c JOIN dvr_devices d ON d.id = c.dvr_id
-        WHERE c.id = ? AND c.is_lobby = 1 AND d.is_active = 1
+        WHERE c.id = ? AND c.is_lobby = 1 AND c.is_installed = 1 AND d.is_active = 1
       `).get(id)
     : null;
   if (!cam) return res.status(404).json({ error: 'Kamera lobby tidak ditemukan' });

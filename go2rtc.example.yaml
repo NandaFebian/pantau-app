@@ -1,0 +1,13 @@
+# Contoh konfigurasi go2rtc untuk kamera layar lobby (/lobby).
+# Aktifkan dengan STREAM_BASE_URL=http://<host-go2rtc>:1984 di .env.
+# Nama stream WAJIB "dvr<dvrId>_ch<channel>" (dvrId = ID DVR di dashboard).
+# Pakai sub-stream (resolusi rendah) supaya hemat bandwidth.
+streams:
+  # Hikvision: channel 1 sub-stream = 102, channel 2 = 202, dst.
+  dvr12_ch1: rtsp://user:password@192.168.1.101:554/Streaming/Channels/102
+  dvr12_ch2: rtsp://user:password@192.168.1.101:554/Streaming/Channels/202
+  # Dahua: subtype=1 = sub-stream
+  dvr40_ch1: rtsp://user:password@192.168.1.150:554/cam/realmonitor?channel=1&subtype=1
+
+api:
+  listen: ":1984"

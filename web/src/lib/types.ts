@@ -71,6 +71,8 @@ export interface Camera {
   name: string;
   status: 'online' | 'offline' | string;
   is_installed: number;
+  is_lobby?: number;
+  lobby_order?: number;
   thumbnail_path?: string | null;
   last_thumbnail_at?: string | null;
   location?: string | null;

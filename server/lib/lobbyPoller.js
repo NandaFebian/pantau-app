@@ -95,7 +95,7 @@ function withTimeout(promise, ms) {
 async function checkLobbyDvrs(check, timeoutMs) {
   const dvrs = db.prepare(`
     SELECT d.* FROM dvr_devices d
-    WHERE d.is_active = 1 AND EXISTS (SELECT 1 FROM cameras c WHERE c.dvr_id = d.id AND c.is_lobby = 1)
+    WHERE d.is_active = 1 AND EXISTS (SELECT 1 FROM cameras c WHERE c.dvr_id = d.id AND c.is_lobby = 1 AND c.is_installed = 1)
   `).all().filter((d) => !inFlight.has(d.id));
 
   await Promise.allSettled(dvrs.map(async (dvr) => {

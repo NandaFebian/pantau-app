@@ -277,3 +277,16 @@ test('stream web utama tetap butuh JWT setelah ekstraksi startMjpegStream', asyn
   const r = await get(`/api/dvr/${cam.dvr_id}/cameras/${cam.channel_no}/stream`, { 'x-lobby-key': TOKEN });
   assert.equal(r.status, 401);
 });
+
+test('lobby: kamera is_lobby tapi tidak terpasang tidak tampil & tidak bisa di-stream', () => withEnv({ LOBBY_TOKEN: TOKEN, STREAM_BASE_URL: undefined }, async () => {
+  baseline();
+  const cam = db.prepare('SELECT * FROM cameras WHERE dvr_id = ? ORDER BY channel_no LIMIT 1').get(pickDvr(0).id);
+  db.prepare('UPDATE cameras SET is_lobby = 1, is_installed = 0 WHERE id = ?').run(cam.id);
+  try {
+    const cfg = await (await get('/api/lobby/config', { 'x-lobby-key': TOKEN })).json();
+    assert.ok(!cfg.cameras.some((c) => c.id === cam.id));
+    assert.equal((await get(`/api/lobby/stream/${cam.id}`, { 'x-lobby-key': TOKEN })).status, 404);
+  } finally {
+    db.prepare('UPDATE cameras SET is_installed = ? WHERE id = ?').run(cam.is_installed, cam.id);
+  }
+}));
