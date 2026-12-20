@@ -1,0 +1,161 @@
+/* Layar TV lobby — gelap, kontras tinggi, ukuran mengikuti lebar layar (1080p s.d. 4K). */
+.lobby {
+  --lb-ok: #3ee39f;
+  --lb-warn: #ffc23d;
+  --lb-bad: #ff4f4f;
+  --lb-ink: #f4f7fa;
+  --lb-ink-2: #c3ccd5;
+  --lb-muted: #8995a1;
+  --lb-card: #12171d;
+  --lb-line: #26303a;
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: none;
+  user-select: none;
+  background: #07090c;
+  color: var(--lb-ink);
+  font-family: var(--font-sans);
+  font-size: clamp(14px, 1.05vw, 44px);
+  line-height: 1.25;
+}
+.lobby * { cursor: none; }
+
+.lobby-slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2vw 2.4vw;
+  gap: 1.4vw;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 1s ease, visibility 1s;
+}
+.lobby-slide[data-hidden='true'] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Header */
+.lobby-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 2vw; }
+.lobby-title { font-size: 2.1em; font-weight: 700; letter-spacing: -0.01em; }
+.lobby-sub { color: var(--lb-muted); font-size: 1em; margin-top: 0.2em; }
+.lobby-clock { font-family: var(--font-mono); font-size: 3.2em; font-weight: 500; line-height: 1; text-align: right; }
+.lobby-updated { font-family: var(--font-mono); color: var(--lb-ink-2); font-size: 0.95em; text-align: right; margin-top: 0.35em; }
+
+.lobby-stale {
+  display: inline-block;
+  margin-top: 0.4em;
+  padding: 0.25em 0.7em;
+  border-radius: 0.4em;
+  background: var(--lb-warn);
+  color: #1a1200;
+  font-weight: 700;
+}
+
+.lobby-banner {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0.7em 1.1em;
+  border-radius: 0.5em;
+  background: var(--lb-bad);
+  color: #fff;
+  font-size: 1.55em;
+  font-weight: 700;
+  animation: lobby-pulse 2s ease-in-out infinite;
+}
+@keyframes lobby-pulse { 50% { background: #c62828; } }
+
+/* Kartu ringkasan */
+.lobby-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1.1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 1.4vw;
+}
+.lobby-card {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  padding: 1.2em 1.4em;
+  border-radius: 0.7em;
+  background: var(--lb-card);
+  border: 2px solid var(--lb-line);
+  border-top-width: 0.35em;
+}
+.lobby-card[data-tone='ok'] { border-top-color: var(--lb-ok); }
+.lobby-card[data-tone='warning'] { border-top-color: var(--lb-warn); }
+.lobby-card[data-tone='bad'] { border-top-color: var(--lb-bad); }
+.lobby-card h2 { font-size: 1.15em; font-weight: 600; color: var(--lb-ink-2); text-transform: uppercase; letter-spacing: 0.06em; }
+.lobby-big { font-family: var(--font-mono); font-size: 4.6em; font-weight: 500; line-height: 1; }
+.lobby-big small { font-size: 0.45em; color: var(--lb-muted); }
+.lobby-note { color: var(--lb-muted); font-size: 1em; }
+
+.lobby-bar { height: 0.7em; border-radius: 99px; background: var(--lb-line); overflow: hidden; }
+.lobby-bar > span { display: block; height: 100%; border-radius: inherit; }
+
+.lobby-counts { display: flex; gap: 0.6em; flex-wrap: wrap; }
+.lobby-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.2em 0.65em;
+  border-radius: 0.4em;
+  font-weight: 700;
+  font-size: 1.05em;
+}
+.lobby-badge[data-tone='ok'] { background: rgb(62 227 159 / 0.16); color: var(--lb-ok); }
+.lobby-badge[data-tone='warning'] { background: rgb(255 194 61 / 0.16); color: var(--lb-warn); }
+.lobby-badge[data-tone='offline'],
+.lobby-badge[data-tone='bad'] { background: rgb(255 79 79 / 0.18); color: var(--lb-bad); }
+
+.lobby-list { list-style: none; margin: 0; padding: 0; min-height: 0; overflow: hidden; display: grid; gap: 0.3em; align-content: start; }
+.lobby-list.two { grid-template-columns: 1fr 1fr; column-gap: 1.2em; }
+.lobby-list li { display: flex; align-items: center; gap: 0.55em; white-space: nowrap; min-width: 0; }
+.lobby-list li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.lobby-dot { width: 0.7em; height: 0.7em; border-radius: 50%; flex: none; }
+.lobby-dot[data-tone='ok'] { background: var(--lb-ok); }
+.lobby-dot[data-tone='warning'] { background: var(--lb-warn); }
+.lobby-dot[data-tone='offline'],
+.lobby-dot[data-tone='bad'] { background: var(--lb-bad); }
+.lobby-mono { font-family: var(--font-mono); color: var(--lb-ink-2); }
+.lobby-allgood { font-size: 1.8em; font-weight: 700; color: var(--lb-ok); }
+
+/* Kamera kunci */
+.lobby-cams { flex: 1; min-height: 0; display: grid; gap: 0.6vw; }
+.lobby-tile { position: relative; min-height: 0; overflow: hidden; border-radius: 0.5em; background: #000; border: 2px solid var(--lb-line); }
+.lobby-tile img,
+.lobby-tile iframe { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border: 0; }
+.lobby-tile-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.5em 0.8em;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.85));
+  font-weight: 600;
+  font-size: 1.1em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lobby-offline {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--lb-bad);
+  font-size: 1.6em;
+  font-weight: 700;
+  background: #0d1014;
+}
+
+.lobby-message { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 4vw; font-size: 1.8em; }
+.lobby-message p { color: var(--lb-muted); font-size: 0.65em; margin-top: 0.6em; }

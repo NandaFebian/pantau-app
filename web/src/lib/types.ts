@@ -230,3 +230,22 @@ export interface QnapEntry {
   size?: number;
   modifiedAt?: string;
 }
+
+// ---------- Layar TV lobby (/lobby) ----------
+export type LobbyStatus = 'ok' | 'warning' | 'critical';
+
+export interface LobbySummary {
+  status: LobbyStatus;
+  cameras: { online: number; total: number };
+  dvrs: { id: number; name: string; status: 'ok' | 'warning' | 'offline'; camerasOnline: number; camerasTotal: number }[];
+  hddIssues: { dvr: string; slot: number; status: string }[];
+  bandwidthMbps: number;
+  updatedAt: string;
+  lastError: string | null;
+}
+
+export interface LobbyConfig {
+  rotation: { summarySec: number; camerasSec: number };
+  streamBaseUrl: string;
+  cameras: { id: number; name: string; src: string }[];
+}

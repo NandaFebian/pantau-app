@@ -19,6 +19,7 @@ const RolesPage = lazy(() => import('@/features/roles/RolesPage').then((m) => ({
 const LocationsPage = lazy(() => import('@/features/locations/LocationsPage').then((m) => ({ default: m.LocationsPage })));
 const ActivityLogPage = lazy(() => import('@/features/logs/LogsPages').then((m) => ({ default: m.ActivityLogPage })));
 const AcsPage = lazy(() => import('@/features/acs/AcsPage').then((m) => ({ default: m.AcsPage })));
+const LobbyPage = lazy(() => import('@/features/lobby/LobbyPage').then((m) => ({ default: m.LobbyPage })));
 const DowntimeLogPage = lazy(() => import('@/features/logs/LogsPages').then((m) => ({ default: m.DowntimeLogPage })));
 
 function Guard({ allow, children }: { allow: (p: Permissions) => boolean; children: ReactNode }) {
@@ -73,7 +74,11 @@ function Gate() {
 export function App() {
   return (
     <BrowserRouter>
-      <Gate />
+      <Routes>
+        {/* Layar TV lobby: di luar login & layout, auth pakai ?key= (lihat server/routes/lobby.js) */}
+        <Route path="/lobby" element={<Suspense fallback={null}><LobbyPage /></Suspense>} />
+        <Route path="*" element={<Gate />} />
+      </Routes>
     </BrowserRouter>
   );
 }
