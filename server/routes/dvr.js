@@ -2167,6 +2167,7 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
 // Expose fungsi ini supaya bisa dipanggil dari server.js (scheduler cron)
 router.pingAllDevices = pingAllDevices;
 router.pingSingleDevice = pingSingleDevice;
+router.startMjpegStream = startMjpegStream;
 // Dipakai routes/acs.js (Access Control Hikvision) untuk request ISAPI dengan Basic/Digest auth.
 router.isapiRequest = isapiRequest;
 
@@ -2836,6 +2837,41 @@ router.put('/:id/cameras/:channelNo', authenticateToken, (req, res) => {
   res.json({ message: 'Nama kamera berhasil diperbarui', name: cleanName, channel_no: channelNo, dvr_id: dvrId });
 });
 
+// PUT /api/dvr/:id/cameras/:channelNo/lobby — tandai kamera untuk layar TV lobby
+// Body: { is_lobby: boolean, lobby_order?: integer }. Izin sama dengan edit nama kamera.
+router.put('/:id/cameras/:channelNo/lobby', authenticateToken, (req, res) => {
+  const perms = require('../lib/scope').getEffectivePermissions(req.user.id);
+  const canManage = ['superadmin', 'admin'].includes(req.user.role) || perms?.canManageDvr;
+  if (!canManage) {
+    return res.status(403).json({ error: 'Anda tidak memiliki izin untuk mengedit kamera' });
+  }
+
+  const dvrId = parseInt(req.params.id);
+  const channelNo = parseInt(req.params.channelNo);
+  const { is_lobby, lobby_order } = req.body || {};
+  if (typeof is_lobby !== 'boolean') {
+    return res.status(400).json({ error: 'is_lobby harus boolean' });
+  }
+  if (lobby_order !== undefined && (!Number.isInteger(lobby_order) || lobby_order < 0 || lobby_order > 9999)) {
+    return res.status(400).json({ error: 'lobby_order harus bilangan bulat 0-9999' });
+  }
+
+  const camera = db.prepare('SELECT * FROM cameras WHERE dvr_id = ? AND channel_no = ?').get(dvrId, channelNo);
+  if (!camera) {
+    return res.status(404).json({ error: 'Kamera tidak ditemukan' });
+  }
+
+  const order = lobby_order === undefined ? camera.lobby_order : lobby_order;
+  db.prepare('UPDATE cameras SET is_lobby = ?, lobby_order = ? WHERE id = ?').run(is_lobby ? 1 : 0, order, camera.id);
+
+  if (!!camera.is_lobby !== is_lobby) {
+    db.prepare("INSERT INTO activity_logs (user_id, action, detail) VALUES (?, ?, ?)")
+      .run(req.user.id, 'EDIT_CAMERA_LOBBY', `${is_lobby ? 'Tampilkan' : 'Sembunyikan'} kamera DVR #${dvrId} Ch ${channelNo} ("${camera.name}") di layar lobby`);
+  }
+
+  res.json({ message: 'Pengaturan lobby kamera diperbarui', dvr_id: dvrId, channel_no: channelNo, is_lobby, lobby_order: order });
+});
+
 // GET /api/dvr/:id/cameras/:channelNo/thumbnail — ambil file gambar thumbnail terbaru
 router.get('/:id/cameras/:channelNo/thumbnail', authenticateToken, async (req, res) => {
   const dvrId = parseInt(req.params.id);
@@ -2963,11 +2999,17 @@ const MAX_CONCURRENT_STREAMS = 12; // Batas stream bersamaan
  * MJPEG stream — FFmpeg konversi RTSP ke MJPEG lalu pipe ke HTTP response.
  * Browser bisa langsung tampilkan via <img src="..."> karena MJPEG didukung native.
  */
-router.get('/:id/cameras/:channelNo/stream', authenticateToken, async (req, res) => {
-  const dvrId = parseInt(req.params.id);
-  const channelNo = parseInt(req.params.channelNo);
+router.get('/:id/cameras/:channelNo/stream', authenticateToken, (req, res) => {
   const fps = Math.min(parseInt(req.query.fps) || 10, 25); // Max 25 FPS
   const quality = Math.min(Math.max(parseInt(req.query.q) || 5, 1), 15); // 1=best, 15=worst
+  return startMjpegStream(req, res, parseInt(req.params.id), parseInt(req.params.channelNo), { fps, quality });
+});
+
+/**
+ * Mulai stream MJPEG satu kamera ke `res`. Dipakai route di atas dan /api/lobby/stream
+ * (otorisasi dilakukan pemanggil). Berbagi batas MAX_CONCURRENT_STREAMS.
+ */
+async function startMjpegStream(req, res, dvrId, channelNo, { fps, quality }) {
 
   // Cek FFmpeg
   const ffmpegOk = await isFfmpegAvailable();
@@ -3173,7 +3215,7 @@ router.get('/:id/cameras/:channelNo/stream', authenticateToken, async (req, res)
     }
     try { res.end(); } catch (_) { }
   }
-});
+}
 
 // GET /api/dvr/streams/active — daftar stream yang sedang aktif (admin only)
 router.get('/streams/active', authenticateToken, requireRole('superadmin', 'admin'), (req, res) => {

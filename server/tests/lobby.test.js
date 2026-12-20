@@ -165,3 +165,115 @@ test('pollOnce: buildSummary gagal → lastError terisi, cache lama dipertahanka
   assert.ok(st.lastError);
   assert.equal(st.summary, prev);
 });
+
+// ---------- Router /api/lobby ----------
+const jwt = require('jsonwebtoken');
+const { JWT_SECRET } = require('../middleware/auth');
+const TOKEN = 'rahasia-lobby-123456';
+
+function withEnv(vars, fn) {
+  const old = {};
+  for (const k of Object.keys(vars)) {
+    old[k] = process.env[k];
+    if (vars[k] === undefined) delete process.env[k];
+    else process.env[k] = vars[k];
+  }
+  return Promise.resolve().then(fn).finally(() => {
+    for (const k of Object.keys(old)) {
+      if (old[k] === undefined) delete process.env[k];
+      else process.env[k] = old[k];
+    }
+  });
+}
+const get = (p, headers = {}) => fetch(`${base}${p}`, { headers });
+
+test('lobby: LOBBY_TOKEN kosong → 503 (tidak terbuka)', () => withEnv({ LOBBY_TOKEN: undefined }, async () => {
+  const r = await get('/api/lobby/summary', { 'x-lobby-key': 'apa-saja' });
+  assert.equal(r.status, 503);
+}));
+
+test('lobby: key salah (panjang beda / sama) → 401', () => withEnv({ LOBBY_TOKEN: TOKEN }, async () => {
+  assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': 'x' })).status, 401);
+  assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': TOKEN.replace(/.$/, 'X') })).status, 401);
+  assert.equal((await get('/api/lobby/summary')).status, 401);
+}));
+
+test('lobby: key benar via header & ?key= → 200 + no-store', () => withEnv({ LOBBY_TOKEN: TOKEN }, async () => {
+  await lobby.pollOnce({ check: () => Promise.resolve({ online: true }), timeoutMs: 50 });
+  const r1 = await get('/api/lobby/summary', { 'x-lobby-key': TOKEN });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('cache-control'), 'no-store');
+  const body = await r1.json();
+  for (const k of ['status', 'cameras', 'dvrs', 'hddIssues', 'bandwidthMbps', 'updatedAt', 'lastError']) assert.ok(k in body, k);
+  const r2 = await get(`/api/lobby/summary?key=${TOKEN}`);
+  assert.equal(r2.status, 200);
+}));
+
+test('lobby: whitelist IP (termasuk format ::ffff:)', async () => {
+  await withEnv({ LOBBY_TOKEN: TOKEN, LOBBY_ALLOWED_IPS: '10.9.9.9' }, async () => {
+    assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': TOKEN })).status, 403);
+  });
+  await withEnv({ LOBBY_TOKEN: TOKEN, LOBBY_ALLOWED_IPS: ' 10.9.9.9 , 127.0.0.1' }, async () => {
+    assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': TOKEN })).status, 200);
+  });
+});
+
+test('lobby: /config hanya kamera is_lobby, urut lobby_order', () => withEnv({ LOBBY_TOKEN: TOKEN, STREAM_BASE_URL: undefined }, async () => {
+  baseline();
+  const a = pickDvr(0);
+  const camA = db.prepare('SELECT * FROM cameras WHERE dvr_id = ? ORDER BY channel_no LIMIT 2').all(a.id);
+  db.prepare('UPDATE cameras SET is_lobby = 1, lobby_order = 2 WHERE id = ?').run(camA[0].id);
+  db.prepare('UPDATE cameras SET is_lobby = 1, lobby_order = 1 WHERE id = ?').run(camA[1].id);
+  const r = await get('/api/lobby/config', { 'x-lobby-key': TOKEN });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const cfg = await r.json();
+  assert.deepEqual(cfg.rotation, { summarySec: 20, camerasSec: 30 });
+  assert.equal(cfg.streamBaseUrl, '');
+  assert.deepEqual(cfg.cameras.map((c) => c.id), [camA[1].id, camA[0].id]);
+  assert.equal(cfg.cameras[0].src, `/api/lobby/stream/${camA[1].id}`);
+  assert.ok(cfg.cameras[0].name);
+}));
+
+test('lobby: /config dengan STREAM_BASE_URL → src nama stream go2rtc', () => withEnv({ LOBBY_TOKEN: TOKEN, STREAM_BASE_URL: 'http://go2rtc.local:1984/' }, async () => {
+  const cfg = await (await get('/api/lobby/config', { 'x-lobby-key': TOKEN })).json();
+  assert.equal(cfg.streamBaseUrl, 'http://go2rtc.local:1984');
+  const cam = db.prepare('SELECT * FROM cameras WHERE id = ?').get(cfg.cameras[0].id);
+  assert.equal(cfg.cameras[0].src, `dvr${cam.dvr_id}_ch${cam.channel_no}`);
+}));
+
+test('lobby: stream kamera non-lobby → 404; router read-only', () => withEnv({ LOBBY_TOKEN: TOKEN }, async () => {
+  const nonLobby = db.prepare('SELECT id FROM cameras WHERE is_lobby = 0 LIMIT 1').get();
+  assert.equal((await get(`/api/lobby/stream/${nonLobby.id}`, { 'x-lobby-key': TOKEN })).status, 404);
+  assert.equal((await get('/api/lobby/stream/abc', { 'x-lobby-key': TOKEN })).status, 404);
+  const p = await fetch(`${base}/api/lobby/summary`, { method: 'POST', headers: { 'x-lobby-key': TOKEN } });
+  assert.equal(p.status, 404);
+  // key lobby tidak membuka endpoint lain
+  assert.equal((await get('/api/dvr', { 'x-lobby-key': TOKEN })).status, 401);
+}));
+
+test('PUT /api/dvr/:id/cameras/:ch/lobby mengubah is_lobby & lobby_order', async () => {
+  baseline();
+  const admin = db.prepare("SELECT id, username, role FROM users WHERE role = 'superadmin' LIMIT 1").get();
+  const token = jwt.sign({ id: admin.id, username: admin.username, role: admin.role }, JWT_SECRET);
+  const cam = db.prepare('SELECT c.* FROM cameras c WHERE c.dvr_id = ? ORDER BY channel_no LIMIT 1').get(pickDvr(0).id);
+  const put = (body, tok = token) => fetch(`${base}/api/dvr/${cam.dvr_id}/cameras/${cam.channel_no}/lobby`, {
+    method: 'PUT', headers: { 'content-type': 'application/json', ...(tok ? { authorization: `Bearer ${tok}` } : {}) }, body: JSON.stringify(body),
+  });
+  assert.equal((await put({ is_lobby: true, lobby_order: 3 }, null)).status, 401);
+  assert.equal((await put({ is_lobby: 'ya' })).status, 400);
+  const r = await put({ is_lobby: true, lobby_order: 3 });
+  assert.equal(r.status, 200);
+  let row = db.prepare('SELECT is_lobby, lobby_order FROM cameras WHERE id = ?').get(cam.id);
+  assert.deepEqual({ ...row }, { is_lobby: 1, lobby_order: 3 });
+  await put({ is_lobby: false });
+  row = db.prepare('SELECT is_lobby, lobby_order FROM cameras WHERE id = ?').get(cam.id);
+  assert.equal(row.is_lobby, 0);
+  assert.equal(row.lobby_order, 3, 'lobby_order tidak berubah bila tidak dikirim');
+});
+
+test('stream web utama tetap butuh JWT setelah ekstraksi startMjpegStream', async () => {
+  const cam = db.prepare('SELECT dvr_id, channel_no FROM cameras LIMIT 1').get();
+  const r = await get(`/api/dvr/${cam.dvr_id}/cameras/${cam.channel_no}/stream`, { 'x-lobby-key': TOKEN });
+  assert.equal(r.status, 401);
+});
