@@ -1,6 +1,6 @@
 // Layar TV lobby (/lobby?key=…): tanpa login & tanpa sidebar.
 // Rotasi: Ringkasan → Kamera Kunci → ulangi. Data dari /api/lobby (cache poller server).
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { LobbyConfig, LobbySummary } from '@/lib/types';
 import './lobby.css';
@@ -41,7 +41,55 @@ function useNow(intervalMs = 1000) {
   return now;
 }
 
+type LobbyTheme = 'dark' | 'light';
+const THEME_STORAGE_KEY = 'lobby_theme';
+
+/**
+ * Tema layar lobby. Urutan sumber: ?theme= di URL (untuk TV kiosk tanpa mouse), lalu pilihan
+ * terakhir di browser ini, lalu gelap. Ganti lewat tombol di header atau tombol keyboard "T".
+ * Pilihan juga ditulis ke URL supaya tetap berlaku setelah reload otomatis 6 jam.
+ */
+function useLobbyTheme() {
+  const [theme, setTheme] = useState<LobbyTheme>(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('theme');
+    if (fromUrl === 'light' || fromUrl === 'dark') return fromUrl;
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+  });
+
+  useEffect(() => {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    const url = new URL(window.location.href);
+    url.searchParams.set('theme', theme);
+    window.history.replaceState(null, '', url);
+  }, [theme]);
+
+  const toggle = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 't') toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggle]);
+
+  return [theme, toggle] as const;
+}
+
+const ThemeContext = createContext<{ theme: LobbyTheme; toggle: () => void }>({ theme: 'dark', toggle: () => {} });
+
 export function LobbyPage() {
+  const [theme, toggleTheme] = useLobbyTheme();
+  const themeCtx = useMemo(() => ({ theme, toggle: toggleTheme }), [theme, toggleTheme]);
+  return (
+    <ThemeContext.Provider value={themeCtx}>
+      <LobbyScreen />
+    </ThemeContext.Provider>
+  );
+}
+
+function LobbyScreen() {
+  const { theme } = useContext(ThemeContext);
   const key = useMemo(() => new URLSearchParams(window.location.search).get('key') || '', []);
 
   // Reload penuh berkala untuk mencegah memory leak di browser TV yang menyala terus.
@@ -85,7 +133,7 @@ export function LobbyPage() {
 
   if (!key) {
     return (
-      <div className="lobby">
+      <div className="lobby" data-theme={theme}>
         <div className="lobby-message">
           <div>
             Key lobby tidak ada
@@ -101,7 +149,7 @@ export function LobbyPage() {
     | undefined;
   if (authErr && !summary.data) {
     return (
-      <div className="lobby">
+      <div className="lobby" data-theme={theme}>
         <div className="lobby-message">
           <div>
             {authErr.status === 401 ? 'Key lobby salah' : authErr.status === 403 ? 'IP layar ini tidak diizinkan' : 'Layar lobby belum siap'}
@@ -113,7 +161,7 @@ export function LobbyPage() {
   }
 
   return (
-    <div className="lobby">
+    <div className="lobby" data-theme={theme}>
       <section className="lobby-slide" data-hidden={slide !== 'summary'}>
         <SummarySlide data={summary.data} receivedAt={summary.dataUpdatedAt} error={summary.error ? summary.error.message : null} />
       </section>
@@ -123,6 +171,15 @@ export function LobbyPage() {
         </section>
       )}
     </div>
+  );
+}
+
+function ThemeButton() {
+  const { theme, toggle } = useContext(ThemeContext);
+  return (
+    <button type="button" className="lobby-theme-btn" onClick={toggle} title="Ganti tema (tombol T)">
+      {theme === 'dark' ? '☀ Mode terang' : '☾ Mode gelap'}
+    </button>
   );
 }
 
@@ -137,7 +194,10 @@ function Header({ data, receivedAt, error }: { data?: LobbySummary; receivedAt: 
     <header className="lobby-head">
       <div>
         <div className="lobby-title">Status CCTV · Pantau</div>
-        <div className="lobby-sub">{tanggal(now)}</div>
+        <div className="lobby-sub">
+          {tanggal(now)}
+          <ThemeButton />
+        </div>
         {warn && <div className="lobby-stale">⚠ {warn}</div>}
       </div>
       <div>

@@ -1,4 +1,4 @@
-/* Layar TV lobby — gelap, kontras tinggi, ukuran mengikuti lebar layar (1080p s.d. 4K). */
+/* Layar TV lobby — gelap (default) atau terang, kontras tinggi, ukuran mengikuti lebar layar (1080p s.d. 4K). */
 .lobby {
   --lb-ok: #3ee39f;
   --lb-warn: #ffc23d;
@@ -8,19 +8,47 @@
   --lb-muted: #8995a1;
   --lb-card: #12171d;
   --lb-line: #26303a;
+  --lb-bg: #07090c;
 
   position: fixed;
   inset: 0;
   overflow: hidden;
   cursor: none;
   user-select: none;
-  background: #07090c;
+  background: var(--lb-bg);
   color: var(--lb-ink);
   font-family: var(--font-sans);
   font-size: clamp(14px, 1.05vw, 44px);
   line-height: 1.25;
 }
 .lobby * { cursor: none; }
+
+/* Mode terang: warna status digelapkan supaya tetap kontras di latar putih. */
+.lobby[data-theme='light'] {
+  --lb-ok: #087a4b;
+  --lb-warn: #9a5b00;
+  --lb-bad: #c62828;
+  --lb-ink: #11151a;
+  --lb-ink-2: #36404a;
+  --lb-muted: #57626d;
+  --lb-card: #ffffff;
+  --lb-line: #d3d8de;
+  --lb-bg: #eceff2;
+}
+/* Pita peringatan tetap kuning terang + teks gelap di kedua mode. */
+.lobby[data-theme='light'] .lobby-stale { background: #ffc23d; }
+
+.lobby-theme-btn {
+  margin-left: 0.6em;
+  padding: 0.15em 0.6em;
+  border: 1px solid var(--lb-line);
+  border-radius: 0.4em;
+  background: var(--lb-card);
+  color: var(--lb-ink-2);
+  font: inherit;
+  font-size: 0.8em;
+  vertical-align: middle;
+}
 
 .lobby-slide {
   position: absolute;
