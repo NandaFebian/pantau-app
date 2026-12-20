@@ -11,7 +11,7 @@ const STALE_MS = 2 * 60_000;
 const PAGE_RELOAD_MS = 6 * 60 * 60_000;
 const STREAM_RECONNECT_MS = 25 * 60_000; // server memutus stream MJPEG di 30 menit
 const STREAM_RETRY_MS = 30_000;
-const MAX_DVR_ROWS = 14;
+const MAX_DVR_ROWS = 9; // muat di kartu Status DVR pada 1080p (baris ±54px)
 const MAX_HDD_ROWS = 6;
 
 class LobbyHttpError extends Error {
@@ -167,7 +167,7 @@ function LobbyScreen() {
       </section>
       {hasCameras && (
         <section className="lobby-slide" data-hidden={slide !== 'cameras'}>
-          <CamerasSlide config={config.data!} lobbyKey={key} />
+          <CamerasSlide config={config.data!} lobbyKey={key} updatedAt={summary.data?.updatedAt} />
         </section>
       )}
     </div>
@@ -192,17 +192,23 @@ function Header({ data, receivedAt, error }: { data?: LobbySummary; receivedAt: 
   const warn = error ? `Gagal mengambil data: ${error}` : data?.lastError ? `Poller error: ${data.lastError}` : stale ? 'Data lebih dari 2 menit tidak diperbarui' : null;
   return (
     <header className="lobby-head">
-      <div>
-        <div className="lobby-title">Status CCTV · Pantau</div>
-        <div className="lobby-sub">
-          {tanggal(now)}
+      <div className="lobby-head-left">
+        <div className="lobby-head-row">
+          <h1 className="lobby-title">Status CCTV · Pantau</h1>
+          {warn && (
+            <span className="lobby-stale" role="status">
+              ⚠ {warn}
+            </span>
+          )}
+        </div>
+        <div className="lobby-head-row">
+          <span className="lobby-date">{tanggal(now)}</span>
           <ThemeButton />
         </div>
-        {warn && <div className="lobby-stale">⚠ {warn}</div>}
       </div>
-      <div>
-        <div className="lobby-clock">{hms(now)}</div>
-        <div className="lobby-updated">Update terakhir: {updated ? hms(updated) : '—'}</div>
+      <div className="lobby-head-right">
+        <time className="lobby-clock">{hms(now)}</time>
+        <span className="lobby-updated">Update terakhir: {updated ? hms(updated) : '—'}</span>
       </div>
     </header>
   );
@@ -228,6 +234,7 @@ function SummarySlide({ data, receivedAt, error }: { data?: LobbySummary; receiv
   const pct = data.cameras.total ? Math.round((data.cameras.online / data.cameras.total) * 100) : 0;
   const camTone = data.cameras.online === data.cameras.total ? 'ok' : pct >= 90 ? 'warning' : 'bad';
   const shownHdd = data.hddIssues.slice(0, MAX_HDD_ROWS);
+  const statusTone = data.status === 'ok' ? 'ok' : data.status === 'warning' ? 'warning' : 'bad';
 
   return (
     <>
@@ -235,134 +242,146 @@ function SummarySlide({ data, receivedAt, error }: { data?: LobbySummary; receiv
 
       {data.status === 'critical' && (
         <div className="lobby-banner" role="alert">
-          ⚠ PERHATIAN:
-          {offline.length > 0 && <span>{offline.length} DVR offline</span>}
-          {offline.length > 0 && data.hddIssues.length > 0 && <span>·</span>}
-          {data.hddIssues.length > 0 && <span>{data.hddIssues.length} HDD bermasalah</span>}
+          ⚠ PERHATIAN: {[offline.length > 0 && `${offline.length} DVR offline`, data.hddIssues.length > 0 && `${data.hddIssues.length} HDD bermasalah`].filter(Boolean).join(' · ')}
         </div>
       )}
 
       <div className="lobby-grid">
-        <div className="lobby-card" data-tone={camTone}>
+        <article className="lobby-card lobby-span-4" data-tone={camTone}>
           <h2>Kamera Online</h2>
-          <div className="lobby-big">
-            {data.cameras.online.toLocaleString('id-ID')}
-            <small> / {data.cameras.total.toLocaleString('id-ID')}</small>
+          <div className="lobby-stack">
+            <div className="lobby-kpi">
+              {data.cameras.online.toLocaleString('id-ID')} / {data.cameras.total.toLocaleString('id-ID')}
+            </div>
+            <div className="lobby-bar">
+              <span data-tone={camTone} style={{ width: `${pct}%` }} />
+            </div>
+            <div className="lobby-note">{pct}% kamera terpasang online</div>
           </div>
-          <div className="lobby-bar">
-            <span style={{ width: `${pct}%`, background: `var(--lb-${camTone === 'bad' ? 'bad' : camTone === 'warning' ? 'warn' : 'ok'})` }} />
-          </div>
-          <div className="lobby-note">{pct}% kamera terpasang online</div>
-        </div>
+        </article>
 
-        <div className="lobby-card" data-tone={offline.length ? 'bad' : warning.length ? 'warning' : 'ok'} style={{ gridRow: 'span 2' }}>
+        <article className="lobby-card lobby-span-3" data-tone={statusTone}>
+          <h2>Status Keseluruhan</h2>
+          <div className="lobby-stack tight">
+            <div className="lobby-kpi" data-tone={statusTone}>
+              {data.status === 'ok' ? 'NORMAL' : data.status === 'warning' ? 'PERINGATAN' : 'KRITIS'}
+            </div>
+            <div className="lobby-note">{data.dvrs.length} DVR dipantau</div>
+          </div>
+        </article>
+
+        <article className="lobby-card lobby-span-5" data-tone={offline.length ? 'bad' : warning.length ? 'warning' : 'ok'} style={{ justifyContent: 'flex-start' }}>
           <h2>Status DVR</h2>
-          <div className="lobby-counts">
-            <span className="lobby-badge" data-tone="ok">{okCount} normal</span>
-            <span className="lobby-badge" data-tone="warning">{warning.length} peringatan</span>
-            <span className="lobby-badge" data-tone="offline">{offline.length} offline</span>
+          <div className="lobby-chips">
+            <span className="lobby-chip" data-tone="bad" role="status">
+              Offline <span className="lobby-mono">{offline.length}</span>
+            </span>
+            <span className="lobby-chip" data-tone="warning" role="status">
+              Warning <span className="lobby-mono">{warning.length}</span>
+            </span>
+            <span className="lobby-chip" data-tone="ok" role="status">
+              Normal <span className="lobby-mono">{okCount}</span>
+            </span>
           </div>
           {problems.length === 0 ? (
-            <div className="lobby-allgood">Semua {data.dvrs.length} DVR normal</div>
+            <div className="lobby-allgood" style={{ margin: 'auto 0' }}>
+              Semua {data.dvrs.length} DVR normal
+            </div>
           ) : (
             <>
-              <ul className="lobby-list two">
+              <ul className="lobby-dvr-list" style={{ flex: 1 }}>
                 {shownDvrs.map((d) => (
                   <li key={d.id}>
-                    <span className="lobby-dot" data-tone={d.status} />
-                    <span>{d.name}</span>
-                    <span className="lobby-mono">{d.status === 'offline' ? 'OFFLINE' : `${d.camerasOnline}/${d.camerasTotal}`}</span>
+                    <span className="lobby-dvr-name">{d.name}</span>
+                    <span className="lobby-dvr-meta">
+                      <span className="lobby-mono">
+                        {d.camerasOnline}/{d.camerasTotal}
+                      </span>
+                      <span className="lobby-badge" data-tone={d.status === 'offline' ? 'bad' : 'warning'}>
+                        {d.status === 'offline' ? 'OFFLINE' : 'WARNING'}
+                      </span>
+                    </span>
                   </li>
                 ))}
               </ul>
-              {problems.length > shownDvrs.length && <div className="lobby-note">+{problems.length - shownDvrs.length} DVR bermasalah lainnya</div>}
+              {problems.length > shownDvrs.length && (
+                <div className="lobby-card-foot lobby-note">+{problems.length - shownDvrs.length} DVR bermasalah lainnya</div>
+              )}
             </>
           )}
-        </div>
+        </article>
 
-        <div className="lobby-card" data-tone={data.hddIssues.length ? 'bad' : 'ok'}>
+        <article className="lobby-card lobby-span-4" data-tone={data.hddIssues.length ? 'bad' : 'ok'}>
           <h2>Status HDD</h2>
           {data.hddIssues.length === 0 ? (
-            <div className="lobby-allgood">Semua HDD normal</div>
+            <div className="lobby-allgood">✓ Semua HDD normal</div>
           ) : (
-            <>
-              <ul className="lobby-list">
+            <div className="lobby-stack tight">
+              <ul className="lobby-pills">
                 {shownHdd.map((h) => (
-                  <li key={`${h.dvr}-${h.slot}`}>
-                    <span className="lobby-dot" data-tone="bad" />
-                    <span>
-                      {h.dvr} · HDD {h.slot}
-                    </span>
-                    <span className="lobby-mono">{h.status}</span>
+                  <li key={`${h.dvr}-${h.slot}`} className="lobby-pill" data-tone="bad">
+                    {h.dvr} · HDD {h.slot} · {h.status}
                   </li>
                 ))}
               </ul>
-              {data.hddIssues.length > shownHdd.length && <div className="lobby-note">+{data.hddIssues.length - shownHdd.length} lainnya</div>}
-            </>
+              {data.hddIssues.length > shownHdd.length && <div className="lobby-note">+{data.hddIssues.length - shownHdd.length} HDD lainnya</div>}
+            </div>
           )}
-        </div>
+        </article>
 
-        <div className="lobby-card" data-tone="ok">
-          <h2>Traffic Server</h2>
-          <div className="lobby-big">
-            {data.bandwidthMbps.toLocaleString('id-ID', { maximumFractionDigits: 2 })}
-            <small> Mbps</small>
+        <article className="lobby-card lobby-span-3" data-tone="ok">
+          <h2>Bandwidth</h2>
+          <div className="lobby-stack tight">
+            <div className="lobby-kpi">{data.bandwidthMbps.toLocaleString('id-ID', { maximumFractionDigits: 1 })} Mbps</div>
+            <div className="lobby-note">Throughput server dashboard</div>
           </div>
-          <div className="lobby-note">Throughput server dashboard</div>
-        </div>
-
-        <div className="lobby-card" data-tone={data.status === 'ok' ? 'ok' : data.status === 'warning' ? 'warning' : 'bad'}>
-          <h2>Status Keseluruhan</h2>
-          <div className="lobby-big" style={{ fontSize: '3.4em', color: `var(--lb-${data.status === 'ok' ? 'ok' : data.status === 'warning' ? 'warn' : 'bad'})` }}>
-            {data.status === 'ok' ? 'NORMAL' : data.status === 'warning' ? 'PERINGATAN' : 'KRITIS'}
-          </div>
-          <div className="lobby-note">{data.dvrs.length} DVR dipantau</div>
-        </div>
+        </article>
       </div>
     </>
   );
 }
 
-function CamerasSlide({ config, lobbyKey }: { config: LobbyConfig; lobbyKey: string }) {
+function CamerasSlide({ config, lobbyKey, updatedAt }: { config: LobbyConfig; lobbyKey: string; updatedAt?: string }) {
+  const now = useNow();
   const n = config.cameras.length;
   const cols = Math.ceil(Math.sqrt(n));
   const rows = Math.ceil(n / cols);
   return (
     <>
       <header className="lobby-head">
-        <div className="lobby-title">Kamera Kunci</div>
-        <ClockSmall />
+        <div className="lobby-head-left">
+          <h1 className="lobby-title">Kamera Kunci</h1>
+          <div className="lobby-head-row">
+            <span className="lobby-date">{tanggal(now)}</span>
+            <ThemeButton />
+          </div>
+        </div>
+        <div className="lobby-head-right inline">
+          <span className="lobby-updated">Update terakhir: {updatedAt ? hms(new Date(updatedAt)) : '—'}</span>
+          <time className="lobby-clock">{hms(now)}</time>
+        </div>
       </header>
       <div className="lobby-cams" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)` }}>
-        {config.cameras.map((c) => (
-          <div className="lobby-tile" key={c.id}>
-            {config.streamBaseUrl ? (
-              <iframe
-                title={c.name}
-                src={`${config.streamBaseUrl}/stream.html?src=${encodeURIComponent(c.src)}&mode=webrtc,mse`}
-                allow="autoplay"
-              />
-            ) : (
-              <MjpegStream src={c.src} lobbyKey={lobbyKey} />
-            )}
-            <div className="lobby-tile-label">{c.name}</div>
-          </div>
-        ))}
+        {config.cameras.map((c) =>
+          config.streamBaseUrl ? (
+            <figure className="lobby-tile" key={c.id}>
+              <iframe title={c.name} src={`${config.streamBaseUrl}/stream.html?src=${encodeURIComponent(c.src)}&mode=webrtc,mse`} allow="autoplay" />
+              <figcaption className="lobby-tile-label">{c.name}</figcaption>
+            </figure>
+          ) : (
+            <MjpegTile key={c.id} name={c.name} src={c.src} lobbyKey={lobbyKey} />
+          ),
+        )}
       </div>
     </>
   );
 }
 
-function ClockSmall() {
-  const now = useNow();
-  return <div className="lobby-clock" style={{ fontSize: '2.2em' }}>{hms(now)}</div>;
-}
-
 /**
- * Stream MJPEG via <img>. Ganti src (reconnect berkala / coba lagi) membatalkan koneksi lama.
+ * Ubin kamera MJPEG via <img>. Ganti src (reconnect berkala / coba lagi) membatalkan koneksi lama.
  * Daftar kamera tidak berubah selama halaman hidup, jadi tidak ada unmount yang perlu memutus stream.
  */
-function MjpegStream({ src, lobbyKey }: { src: string; lobbyKey: string }) {
+function MjpegTile({ name, src, lobbyKey }: { name: string; src: string; lobbyKey: string }) {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -382,9 +401,9 @@ function MjpegStream({ src, lobbyKey }: { src: string; lobbyKey: string }) {
 
   const url = `${src}?key=${encodeURIComponent(lobbyKey)}&r=${attempt}`;
   return (
-    <>
-      {!failed && <img src={url} alt="" onError={() => setFailed(true)} />}
-      {failed && <div className="lobby-offline">Kamera offline</div>}
-    </>
+    <figure className="lobby-tile" data-failed={failed}>
+      {failed ? <div className="lobby-offline">Kamera offline</div> : <img src={url} alt="" onError={() => setFailed(true)} />}
+      <figcaption className="lobby-tile-label">{name}</figcaption>
+    </figure>
   );
 }
