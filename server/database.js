@@ -237,6 +237,13 @@ if (!columnExists('cameras', 'is_installed')) {
     markNotInstalled.run(dvr.id, bound);
   });
 }
+// Kamera kunci untuk layar TV lobby (/lobby) + urutan tampil.
+if (!columnExists('cameras', 'is_lobby')) {
+  db.exec(`ALTER TABLE cameras ADD COLUMN is_lobby INTEGER NOT NULL DEFAULT 0`);
+}
+if (!columnExists('cameras', 'lobby_order')) {
+  db.exec(`ALTER TABLE cameras ADD COLUMN lobby_order INTEGER NOT NULL DEFAULT 0`);
+}
 if (!columnExists('dvr_devices', 'retention_days')) {
   db.exec(`ALTER TABLE dvr_devices ADD COLUMN retention_days INTEGER`);
 }

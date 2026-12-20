@@ -2,6 +2,8 @@ const db = require('../database');
 
 // Buffer in-memory per hari (WITA / Asia/Makassar, UTC+8) agar tidak menulis ke SQLite di setiap request
 const pendingByDay = new Map();
+// Total byte (masuk+keluar) sejak proses start — dipakai poller lobby untuk menghitung Mbps.
+let totalBytes = 0;
 
 function getWitaDateKey(dateObj = new Date()) {
   const witaMs = dateObj.getTime() + 8 * 3600 * 1000;
@@ -20,6 +22,11 @@ function addSample(bytesIn, bytesOut) {
   entry.bytesIn += Math.max(0, Number(bytesIn) || 0);
   entry.bytesOut += Math.max(0, Number(bytesOut) || 0);
   entry.requests += 1;
+  totalBytes += Math.max(0, Number(bytesIn) || 0) + Math.max(0, Number(bytesOut) || 0);
+}
+
+function getTotalBytes() {
+  return totalBytes;
 }
 
 const upsertStmt = db.prepare(`
@@ -149,5 +156,6 @@ module.exports = {
   bandwidthMiddleware,
   flushBandwidthToDb,
   getDailyBandwidthStats,
+  getTotalBytes,
   getWitaDateKey
 };
