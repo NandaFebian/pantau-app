@@ -2168,6 +2168,7 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
 router.pingAllDevices = pingAllDevices;
 router.pingSingleDevice = pingSingleDevice;
 router.startMjpegStream = startMjpegStream;
+router.checkDVRStatus = checkDVRStatus;
 // Dipakai routes/acs.js (Access Control Hikvision) untuk request ISAPI dengan Basic/Digest auth.
 router.isapiRequest = isapiRequest;
 
@@ -2992,7 +2993,18 @@ router.get('/:id/cameras/:channelNo/live-frame', authenticateToken, async (req, 
 // =============================================
 // Tracking semua stream aktif untuk resource management
 const activeStreams = new Map(); // key: "dvrId-channelNo-clientId" => { process, startedAt }
-const MAX_CONCURRENT_STREAMS = 12; // Batas stream bersamaan
+const MAX_CONCURRENT_STREAMS = 12; // Batas stream bersamaan (web utama)
+// Stream layar lobby punya kuota sendiri supaya TV tidak mengunci Live View operator.
+const LOBBY_MAX_STREAMS = Math.max(1, parseInt(process.env.LOBBY_MAX_STREAMS) || 16);
+
+/** Apakah kuota stream untuk pool ('main' | 'lobby') sudah penuh. */
+function streamPoolFull(pool) {
+  let n = 0;
+  for (const s of activeStreams.values()) if ((s.pool || 'main') === pool) n++;
+  return n >= (pool === 'lobby' ? LOBBY_MAX_STREAMS : MAX_CONCURRENT_STREAMS);
+}
+router.streamPoolFull = streamPoolFull;
+router.activeStreams = activeStreams;
 
 /**
  * GET /api/dvr/:id/cameras/:channelNo/stream
@@ -3007,9 +3019,10 @@ router.get('/:id/cameras/:channelNo/stream', authenticateToken, (req, res) => {
 
 /**
  * Mulai stream MJPEG satu kamera ke `res`. Dipakai route di atas dan /api/lobby/stream
- * (otorisasi dilakukan pemanggil). Berbagi batas MAX_CONCURRENT_STREAMS.
+ * (otorisasi dilakukan pemanggil). pool 'main' (batas MAX_CONCURRENT_STREAMS) atau
+ * 'lobby' (batas LOBBY_MAX_STREAMS, terpisah).
  */
-async function startMjpegStream(req, res, dvrId, channelNo, { fps, quality }) {
+async function startMjpegStream(req, res, dvrId, channelNo, { fps, quality, pool = 'main' }) {
 
   // Cek FFmpeg
   const ffmpegOk = await isFfmpegAvailable();
@@ -3018,8 +3031,9 @@ async function startMjpegStream(req, res, dvrId, channelNo, { fps, quality }) {
   }
 
   // Cek batas stream bersamaan
-  if (activeStreams.size >= MAX_CONCURRENT_STREAMS) {
-    return res.status(429).json({ error: `Batas stream bersamaan tercapai (${MAX_CONCURRENT_STREAMS}). Tutup stream lain terlebih dahulu.` });
+  if (streamPoolFull(pool)) {
+    const max = pool === 'lobby' ? LOBBY_MAX_STREAMS : MAX_CONCURRENT_STREAMS;
+    return res.status(429).json({ error: `Batas stream bersamaan tercapai (${max}). Tutup stream lain terlebih dahulu.` });
   }
 
   const dvr = db.prepare('SELECT * FROM dvr_devices WHERE id = ?').get(dvrId);
@@ -3126,6 +3140,7 @@ async function startMjpegStream(req, res, dvrId, channelNo, { fps, quality }) {
 
       // Track stream aktif
       activeStreams.set(streamKey, {
+        pool,
         process: ffProc,
         dvrId,
         channelNo,

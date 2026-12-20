@@ -115,7 +115,7 @@ export function LobbyPage() {
   return (
     <div className="lobby">
       <section className="lobby-slide" data-hidden={slide !== 'summary'}>
-        <SummarySlide data={summary.data} error={summary.error ? summary.error.message : null} />
+        <SummarySlide data={summary.data} receivedAt={summary.dataUpdatedAt} error={summary.error ? summary.error.message : null} />
       </section>
       {hasCameras && (
         <section className="lobby-slide" data-hidden={slide !== 'cameras'}>
@@ -126,10 +126,12 @@ export function LobbyPage() {
   );
 }
 
-function Header({ data, error }: { data?: LobbySummary; error: string | null }) {
+function Header({ data, receivedAt, error }: { data?: LobbySummary; receivedAt: number; error: string | null }) {
   const now = useNow();
+  // Umur data = ageSec (jam server) + waktu sejak respons diterima (jam TV, hanya selisih).
+  // Tidak membandingkan updatedAt langsung dengan jam TV yang sering tidak akurat.
   const updated = data ? new Date(data.updatedAt) : null;
-  const stale = !updated || now.getTime() - updated.getTime() > STALE_MS;
+  const stale = !data || data.ageSec * 1000 + (now.getTime() - receivedAt) > STALE_MS;
   const warn = error ? `Gagal mengambil data: ${error}` : data?.lastError ? `Poller error: ${data.lastError}` : stale ? 'Data lebih dari 2 menit tidak diperbarui' : null;
   return (
     <header className="lobby-head">
@@ -146,11 +148,11 @@ function Header({ data, error }: { data?: LobbySummary; error: string | null }) 
   );
 }
 
-function SummarySlide({ data, error }: { data?: LobbySummary; error: string | null }) {
+function SummarySlide({ data, receivedAt, error }: { data?: LobbySummary; receivedAt: number; error: string | null }) {
   if (!data) {
     return (
       <>
-        <Header data={data} error={error} />
+        <Header data={data} receivedAt={receivedAt} error={error} />
         <div className="lobby-message" style={{ position: 'relative', flex: 1 }}>
           Memuat data…
         </div>
@@ -169,7 +171,7 @@ function SummarySlide({ data, error }: { data?: LobbySummary; error: string | nu
 
   return (
     <>
-      <Header data={data} error={error} />
+      <Header data={data} receivedAt={receivedAt} error={error} />
 
       {data.status === 'critical' && (
         <div className="lobby-banner" role="alert">

@@ -120,6 +120,7 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 | `LOBBY_TOKEN` | – | Key halaman TV `/lobby`. Kosong = API lobby nonaktif (503). |
 | `LOBBY_ALLOWED_IPS` | – | Daftar IP (pisah koma) yang boleh mengakses API lobby. Kosong = semua IP. |
 | `LOBBY_POLL_MS` | `30000` | Interval pembaruan cache ringkasan lobby (minimum 5000). |
+| `LOBBY_MAX_STREAMS` | `16` | Batas stream kamera lobby bersamaan. Kuotanya terpisah dari 12 stream Live View. |
 | `STREAM_BASE_URL` | – | URL go2rtc untuk kamera lobby. Kosong = stream MJPEG bawaan (FFmpeg). |
 | `QNAP_PROTOCOL`, `QNAP_HOST`, `QNAP_FTP_PORT`, `QNAP_FTP_ROOT`, `QNAP_USER`, `QNAP_PASS` | – | Koneksi NAS untuk Layout CCTV. Kosongkan bila tidak dipakai. |
 
@@ -158,7 +159,7 @@ Chrome mode kiosk (layar penuh, tanpa kursor dan bilah alamat):
 chrome --kiosk --autoplay-policy=no-user-gesture-required "http://server/lobby?key=xxx"
 ```
 
-Kamera lobby memakai stream MJPEG bawaan (sub-stream, 5 fps) dan berbagi batas 12 stream bersamaan dengan Live View. Untuk banyak kamera, pasang [go2rtc](https://github.com/AlexxIT/go2rtc), isi `STREAM_BASE_URL`, lalu beri nama stream `dvr<dvrId>_ch<channel>` di `go2rtc.yaml` (contoh: [`go2rtc.example.yaml`](go2rtc.example.yaml)).
+Kamera lobby memakai stream MJPEG bawaan dengan kuota sendiri (`LOBBY_MAX_STREAMS`, default 16), jadi tidak mengurangi 12 slot Live View. Untuk banyak kamera, pasang [go2rtc](https://github.com/AlexxIT/go2rtc), isi `STREAM_BASE_URL`, lalu beri nama stream `dvr<dvrId>_ch<channel>` di `go2rtc.yaml` (contoh: [`go2rtc.example.yaml`](go2rtc.example.yaml)).
 
 > 🔒 Key ikut terlihat di URL. Anggap URL TV sebagai rahasia, dan ganti `LOBBY_TOKEN` bila bocor.
 
@@ -175,7 +176,7 @@ Diatur di `server/jobs/scheduler.js`:
 | tiap 1 menit | Proses antrian retry NTP |
 | tiap jam (menit 17) | Bersihkan thumbnail |
 | 02:30 setiap hari | Perawatan database: hapus log lama, backup |
-| tiap `LOBBY_POLL_MS` (30 dtk) | Cache ringkasan layar lobby (`server/lib/lobbyPoller.js`); hanya DVR yang punya kamera lobby yang dicek langsung |
+| tiap `LOBBY_POLL_MS` (30 dtk) | Cache ringkasan layar lobby (`server/lib/lobbyPoller.js`); hanya DVR yang punya kamera lobby yang dicek langsung (1 request status, tanpa menulis ke database). Tidak jalan bila `LOBBY_TOKEN` kosong |
 
 ---
 

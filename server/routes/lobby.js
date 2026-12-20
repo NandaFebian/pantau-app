@@ -11,7 +11,7 @@ const { getLobbyState } = require('../lib/lobbyPoller');
 const router = express.Router();
 
 const ROTATION = { summarySec: 20, camerasSec: 30 };
-const STREAM_OPTS = { fps: 10, quality: 5 }; // sama dengan stream di web utama
+const STREAM_OPTS = { fps: 10, quality: 5, pool: 'lobby' }; // kualitas sama dengan web utama, kuota terpisah
 
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
@@ -45,7 +45,9 @@ router.use(lobbyAuth);
 router.get('/summary', (req, res) => {
   const { summary, lastError } = getLobbyState();
   if (!summary) return res.status(503).json({ error: lastError || 'Data belum tersedia, poller baru mulai' });
-  res.json({ ...summary, lastError });
+  // ageSec dihitung dengan jam server: jam TV sering tidak akurat.
+  const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(summary.updatedAt)) / 1000));
+  res.json({ ...summary, lastError, ageSec });
 });
 
 // GET /api/lobby/config — durasi rotasi + daftar kamera kunci

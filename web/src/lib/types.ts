@@ -244,6 +244,8 @@ export interface LobbySummary {
   bandwidthMbps: number;
   updatedAt: string;
   lastError: string | null;
+  /** Umur data (detik) menurut jam server saat respons dikirim. */
+  ageSec: number;
 }
 
 export interface LobbyConfig {

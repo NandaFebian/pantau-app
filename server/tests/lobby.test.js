@@ -125,7 +125,7 @@ test('buildSummary: DVR dengan IP 0.0.0.0 tidak dihitung', () => {
   }
 });
 
-test('pollOnce: hanya cek DVR kamera lobby; check error/timeout tidak crash & DVR tampil offline', async () => {
+test('pollOnce: hanya cek DVR kamera lobby; error → offline, timeout → status DB dipertahankan', async () => {
   baseline();
   const a = pickDvr(0);
   const b = pickDvr(1);
@@ -141,7 +141,8 @@ test('pollOnce: hanya cek DVR kamera lobby; check error/timeout tidak crash & DV
   const st = lobby.getLobbyState();
   assert.ok(st.summary, 'cache terisi');
   assert.equal(st.summary.dvrs.find((d) => d.id === a.id).status, 'offline');
-  assert.equal(st.summary.dvrs.find((d) => d.id === b.id).status, 'offline');
+  // DVR lambat (timeout) bukan bukti offline → pakai status DB (online)
+  assert.equal(st.summary.dvrs.find((d) => d.id === b.id).status, 'ok');
   assert.equal(st.summary.status, 'critical');
   // DB tidak diubah oleh kegagalan cek lobby
   assert.equal(db.prepare('SELECT status FROM dvr_devices WHERE id = ?').get(a.id).status, 'online');
@@ -152,6 +153,51 @@ test('pollOnce: hanya cek DVR kamera lobby; check error/timeout tidak crash & DV
   assert.deepEqual(checked, [a.id]);
   assert.equal(lobby.getLobbyState().summary.dvrs.find((d) => d.id === a.id).status, 'ok');
 });
+
+test('pollOnce: hasil cek { online: false } → offline di lobby', async () => {
+  baseline();
+  const a = pickDvr(2);
+  db.prepare('UPDATE cameras SET is_lobby = 1 WHERE dvr_id = ? AND channel_no = 1').run(a.id);
+  await lobby.pollOnce({ check: () => Promise.resolve({ online: false, error: 'x' }), timeoutMs: 50 });
+  assert.equal(lobby.getLobbyState().summary.dvrs.find((d) => d.id === a.id).status, 'offline');
+});
+
+test('pollOnce: DVR yang tidak lagi punya kamera lobby kembali ke status DB', async () => {
+  baseline();
+  const a = pickDvr(3);
+  db.prepare('UPDATE cameras SET is_lobby = 1 WHERE dvr_id = ? AND channel_no = 1').run(a.id);
+  await lobby.pollOnce({ check: () => Promise.reject(new Error('boom')), timeoutMs: 50 });
+  assert.equal(lobby.getLobbyState().summary.dvrs.find((d) => d.id === a.id).status, 'offline');
+  db.prepare('UPDATE cameras SET is_lobby = 0 WHERE dvr_id = ?').run(a.id);
+  await lobby.pollOnce({ check: () => Promise.reject(new Error('tidak boleh dipanggil')), timeoutMs: 50 });
+  assert.equal(lobby.getLobbyState().summary.dvrs.find((d) => d.id === a.id).status, 'ok');
+});
+
+test('pollOnce (cek bawaan): tidak menulis status/kamera/downtime web utama', async () => {
+  baseline();
+  const a = pickDvr(4);
+  const orig = db.prepare('SELECT ip_address, port, protocol, last_check FROM dvr_devices WHERE id = ?').get(a.id);
+  // Port tertutup di localhost → koneksi langsung ditolak (cepat, tanpa jaringan luar)
+  db.prepare("UPDATE dvr_devices SET ip_address = '127.0.0.1', port = 1, protocol = 'isapi' WHERE id = ?").run(a.id);
+  db.prepare('UPDATE cameras SET is_lobby = 1 WHERE dvr_id = ? AND channel_no = 1').run(a.id);
+  const downtimeBefore = db.prepare('SELECT COUNT(*) n FROM camera_downtime_log').get().n;
+  try {
+    await lobby.pollOnce({ timeoutMs: 5000 });
+    const row = db.prepare('SELECT status, last_check FROM dvr_devices WHERE id = ?').get(a.id);
+    assert.equal(row.status, 'online', 'status DVR di DB tidak diubah');
+    assert.equal(row.last_check, orig.last_check, 'last_check tidak diubah');
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM cameras WHERE dvr_id = ? AND status != 'online'").get(a.id).n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM camera_downtime_log').get().n, downtimeBefore);
+    assert.equal(lobby.getLobbyState().summary.dvrs.find((d) => d.id === a.id).status, 'offline');
+  } finally {
+    db.prepare('UPDATE dvr_devices SET ip_address = ?, port = ?, protocol = ? WHERE id = ?').run(orig.ip_address, orig.port, orig.protocol, a.id);
+    db.prepare('UPDATE cameras SET is_lobby = 0 WHERE dvr_id = ?').run(a.id);
+  }
+});
+
+test('startLobbyPoller: tidak jalan bila LOBBY_TOKEN kosong', () => withEnv({ LOBBY_TOKEN: undefined }, () => {
+  assert.equal(lobby.startLobbyPoller({ check: () => Promise.resolve({ online: true }) }), false);
+}));
 
 test('pollOnce: buildSummary gagal → lastError terisi, cache lama dipertahankan', async () => {
   const prev = lobby.getLobbyState().summary;
@@ -204,6 +250,7 @@ test('lobby: key benar via header & ?key= → 200 + no-store', () => withEnv({ L
   assert.equal(r1.status, 200);
   assert.equal(r1.headers.get('cache-control'), 'no-store');
   const body = await r1.json();
+  assert.ok(typeof body.ageSec === 'number' && body.ageSec >= 0 && body.ageSec < 60, 'ageSec dari jam server');
   for (const k of ['status', 'cameras', 'dvrs', 'hddIssues', 'bandwidthMbps', 'updatedAt', 'lastError']) assert.ok(k in body, k);
   const r2 = await get(`/api/lobby/summary?key=${TOKEN}`);
   assert.equal(r2.status, 200);
@@ -290,3 +337,24 @@ test('lobby: kamera is_lobby tapi tidak terpasang tidak tampil & tidak bisa di-s
     db.prepare('UPDATE cameras SET is_installed = ? WHERE id = ?').run(cam.is_installed, cam.id);
   }
 }));
+
+test('stream lobby punya kuota sendiri: tidak mengurangi batas 12 stream web utama', () => {
+  const dvr = require('../routes/dvr');
+  assert.equal(dvr.streamPoolFull('main'), false);
+  const keys = Array.from({ length: 20 }, (_, i) => `test-lobby-${i}`);
+  keys.forEach((k) => dvr.activeStreams.set(k, { pool: 'lobby' }));
+  try {
+    assert.equal(dvr.streamPoolFull('main'), false, 'stream lobby tidak memakai kuota web utama');
+    assert.equal(dvr.streamPoolFull('lobby'), true, 'stream lobby dibatasi LOBBY_MAX_STREAMS');
+  } finally {
+    keys.forEach((k) => dvr.activeStreams.delete(k));
+  }
+  // Stream lama tanpa pool (web utama) tetap dihitung untuk batas 12
+  const mainKeys = Array.from({ length: 12 }, (_, i) => `test-main-${i}`);
+  mainKeys.forEach((k) => dvr.activeStreams.set(k, {}));
+  try {
+    assert.equal(dvr.streamPoolFull('main'), true);
+  } finally {
+    mainKeys.forEach((k) => dvr.activeStreams.delete(k));
+  }
+});

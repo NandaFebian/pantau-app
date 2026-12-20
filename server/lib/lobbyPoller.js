@@ -2,7 +2,9 @@
 // - Ringkasan semua DVR dibangun dari database (sudah diperbarui auto-ping tiap 5 menit),
 //   jadi TV tidak pernah memicu request ke DVR.
 // - Hanya DVR yang punya kamera lobby (cameras.is_lobby = 1) yang dicek aktif tiap putaran,
-//   paralel (Promise.allSettled) dengan timeout per DVR.
+//   paralel (Promise.allSettled) dengan timeout per DVR. Cek ini hanya 1 request status
+//   (checkDVRStatus) dan hasilnya disimpan di memori — tidak menulis status/kamera/downtime
+//   ke database, jadi data web utama tetap hanya diperbarui auto-ping.
 // - Berjalan dengan setTimeout berantai: putaran berikutnya baru dijadwalkan setelah
 //   putaran sekarang selesai, jadi tidak pernah tumpang-tindih.
 const db = require('../database');
@@ -13,7 +15,8 @@ const CHECK_TIMEOUT_MS = 8_000;
 
 const state = { summary: null, updatedAt: null, lastError: null };
 
-// DVR yang cek aktifnya gagal/timeout → ditampilkan offline di lobby saja (DB tidak diubah).
+// DVR yang cek aktif terakhirnya gagal / menjawab offline → ditampilkan offline di lobby saja.
+// Timeout bukan bukti offline (DVR lambat via WAN), jadi tidak mengubah set ini.
 const forcedOffline = new Set();
 // DVR yang cek aktifnya masih berjalan (mis. lewat timeout) → tidak dicek ulang dulu.
 const inFlight = new Set();
@@ -96,20 +99,28 @@ async function checkLobbyDvrs(check, timeoutMs) {
   const dvrs = db.prepare(`
     SELECT d.* FROM dvr_devices d
     WHERE d.is_active = 1 AND EXISTS (SELECT 1 FROM cameras c WHERE c.dvr_id = d.id AND c.is_lobby = 1 AND c.is_installed = 1)
-  `).all().filter((d) => !inFlight.has(d.id));
+  `).all();
 
-  await Promise.allSettled(dvrs.map(async (dvr) => {
+  // DVR yang tidak lagi punya kamera lobby kembali memakai status DB.
+  const lobbyIds = new Set(dvrs.map((d) => d.id));
+  for (const id of forcedOffline) if (!lobbyIds.has(id)) forcedOffline.delete(id);
+
+  await Promise.allSettled(dvrs.filter((d) => !inFlight.has(d.id)).map(async (dvr) => {
     inFlight.add(dvr.id);
     const p = Promise.resolve().then(() => check(dvr));
-    // Saat cek benar-benar selesai (bisa setelah timeout), lepas dari in-flight.
+    // Hasil dipakai saat cek benar-benar selesai (bisa setelah timeout putaran ini).
     p.then(
-      () => { inFlight.delete(dvr.id); forcedOffline.delete(dvr.id); },
+      (r) => {
+        inFlight.delete(dvr.id);
+        if (r && r.online) forcedOffline.delete(dvr.id);
+        else forcedOffline.add(dvr.id);
+      },
       () => { inFlight.delete(dvr.id); forcedOffline.add(dvr.id); },
     );
     try {
       await withTimeout(p, timeoutMs);
     } catch {
-      forcedOffline.add(dvr.id);
+      // Timeout / error sudah ditangani di atas; jangan gagalkan putaran.
     }
   }));
 }
@@ -131,15 +142,17 @@ async function pollOnce({ check = defaultCheck, timeoutMs = CHECK_TIMEOUT_MS } =
 
 function defaultCheck(dvr) {
   // require di sini supaya modul ini bisa di-load tanpa ikut memuat route DVR.
-  return require('../routes/dvr').pingSingleDevice(dvr, false);
+  return require('../routes/dvr').checkDVRStatus(dvr);
 }
 
 function getLobbyState() {
   return state;
 }
 
+/** Mulai poller. Tidak jalan (return false) bila LOBBY_TOKEN kosong — fitur lobby nonaktif. */
 function startLobbyPoller({ pollMs = Number(process.env.LOBBY_POLL_MS) || DEFAULT_POLL_MS, check } = {}) {
-  if (running) return;
+  if (!process.env.LOBBY_TOKEN) return false;
+  if (running) return true;
   running = true;
   const loop = async () => {
     await pollOnce({ check });
@@ -148,6 +161,7 @@ function startLobbyPoller({ pollMs = Number(process.env.LOBBY_POLL_MS) || DEFAUL
     if (timer.unref) timer.unref();
   };
   loop();
+  return true;
 }
 
 function stopLobbyPoller() {
