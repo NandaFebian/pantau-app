@@ -195,8 +195,16 @@ test('pollOnce (cek bawaan): tidak menulis status/kamera/downtime web utama', as
   }
 });
 
-test('startLobbyPoller: tidak jalan bila LOBBY_TOKEN kosong', () => withEnv({ LOBBY_TOKEN: undefined }, () => {
+test('startLobbyPoller: tidak jalan bila LOBBY_TOKEN & LOBBY_ALLOWED_IPS kosong', () => withEnv({ LOBBY_TOKEN: undefined, LOBBY_ALLOWED_IPS: undefined }, () => {
   assert.equal(lobby.startLobbyPoller({ check: () => Promise.resolve({ online: true }) }), false);
+}));
+
+test('startLobbyPoller: jalan bila hanya LOBBY_ALLOWED_IPS diisi', () => withEnv({ LOBBY_TOKEN: undefined, LOBBY_ALLOWED_IPS: '10.9.9.9' }, () => {
+  try {
+    assert.equal(lobby.startLobbyPoller({ pollMs: 60_000, check: () => Promise.resolve({ online: true }) }), true);
+  } finally {
+    lobby.stopLobbyPoller();
+  }
 }));
 
 test('pollOnce: buildSummary gagal → lastError terisi, cache lama dipertahankan', async () => {
@@ -233,7 +241,7 @@ function withEnv(vars, fn) {
 }
 const get = (p, headers = {}) => fetch(`${base}${p}`, { headers });
 
-test('lobby: LOBBY_TOKEN kosong → 503 (tidak terbuka)', () => withEnv({ LOBBY_TOKEN: undefined }, async () => {
+test('lobby: LOBBY_TOKEN & LOBBY_ALLOWED_IPS kosong → 503 (tidak terbuka)', () => withEnv({ LOBBY_TOKEN: undefined, LOBBY_ALLOWED_IPS: undefined }, async () => {
   const r = await get('/api/lobby/summary', { 'x-lobby-key': 'apa-saja' });
   assert.equal(r.status, 503);
 }));
@@ -256,12 +264,30 @@ test('lobby: key benar via header & ?key= → 200 + no-store', () => withEnv({ L
   assert.equal(r2.status, 200);
 }));
 
-test('lobby: whitelist IP (termasuk format ::ffff:)', async () => {
-  await withEnv({ LOBBY_TOKEN: TOKEN, LOBBY_ALLOWED_IPS: '10.9.9.9' }, async () => {
-    assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': TOKEN })).status, 403);
-  });
+test('lobby: IP di whitelist boleh masuk tanpa key (termasuk format ::ffff:)', async () => {
+  await lobby.pollOnce({ check: () => Promise.resolve({ online: true }), timeoutMs: 50 });
   await withEnv({ LOBBY_TOKEN: TOKEN, LOBBY_ALLOWED_IPS: ' 10.9.9.9 , 127.0.0.1' }, async () => {
-    assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': TOKEN })).status, 200);
+    assert.equal((await get('/api/lobby/summary')).status, 200);
+    assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': 'salah' })).status, 200);
+  });
+  await withEnv({ LOBBY_TOKEN: TOKEN, LOBBY_ALLOWED_IPS: '::ffff:127.0.0.1' }, async () => {
+    assert.equal((await get('/api/lobby/summary')).status, 200);
+  });
+});
+
+test('lobby: IP di luar whitelist tetap bisa pakai key, tanpa key → 401', () => withEnv({ LOBBY_TOKEN: TOKEN, LOBBY_ALLOWED_IPS: '10.9.9.9' }, async () => {
+  assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': TOKEN })).status, 200);
+  assert.equal((await get('/api/lobby/summary')).status, 401);
+  assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': 'salah' })).status, 401);
+}));
+
+test('lobby: mode whitelist saja (LOBBY_TOKEN kosong)', async () => {
+  await withEnv({ LOBBY_TOKEN: undefined, LOBBY_ALLOWED_IPS: '127.0.0.1' }, async () => {
+    assert.equal((await get('/api/lobby/summary')).status, 200);
+  });
+  await withEnv({ LOBBY_TOKEN: undefined, LOBBY_ALLOWED_IPS: '10.9.9.9' }, async () => {
+    assert.equal((await get('/api/lobby/summary')).status, 403);
+    assert.equal((await get('/api/lobby/summary', { 'x-lobby-key': '' })).status, 403);
   });
 });
 

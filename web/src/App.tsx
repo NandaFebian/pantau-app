@@ -75,7 +75,7 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Layar TV lobby: di luar login & layout, auth pakai ?key= (lihat server/routes/lobby.js) */}
+        {/* Layar TV lobby: di luar login & layout, auth pakai whitelist IP / ?key= (lihat server/routes/lobby.js) */}
         <Route path="/lobby" element={<Suspense fallback={null}><LobbyPage /></Suspense>} />
         <Route path="*" element={<Gate />} />
       </Routes>

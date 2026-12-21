@@ -1,4 +1,4 @@
-// Layar TV lobby (/lobby?key=…): tanpa login & tanpa sidebar.
+// Layar TV lobby (/lobby): tanpa login & tanpa sidebar. Akses lewat whitelist IP atau ?key= (disimpan sekali).
 // Rotasi: Ringkasan → Kamera Kunci → ulangi. Data dari /api/lobby (cache poller server).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -22,7 +22,8 @@ class LobbyHttpError extends Error {
 
 async function lobbyFetch<T>(path: string, key: string): Promise<T> {
   // fetch biasa (bukan api()): tanpa JWT dan tidak memicu logout web utama.
-  const res = await fetch(path, { headers: { 'x-lobby-key': key }, cache: 'no-store' });
+  // Tanpa key tetap dicoba: IP layar yang terdaftar di LOBBY_ALLOWED_IPS boleh masuk tanpa key.
+  const res = await fetch(path, { headers: key ? { 'x-lobby-key': key } : {}, cache: 'no-store' });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new LobbyHttpError(res.status, (body as { error?: string }).error || `HTTP ${res.status}`);
   return body as T;
@@ -88,9 +89,36 @@ export function LobbyPage() {
   );
 }
 
+const KEY_STORAGE_KEY = 'lobby_key';
+
+/**
+ * Key lobby: ?key= di URL disimpan di browser ini lalu dihapus dari address bar, jadi cukup
+ * dibuka sekali; berikutnya /lobby saja. Tanpa key sama sekali → '' (andalkan whitelist IP).
+ */
+function useLobbyKey() {
+  const key = useMemo(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('key');
+    try {
+      if (fromUrl) localStorage.setItem(KEY_STORAGE_KEY, fromUrl);
+      return fromUrl || localStorage.getItem(KEY_STORAGE_KEY) || '';
+    } catch {
+      return fromUrl || ''; // localStorage diblokir browser
+    }
+  }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('key')) return;
+    url.searchParams.delete('key');
+    window.history.replaceState(null, '', url);
+  }, []);
+
+  return key;
+}
+
 function LobbyScreen() {
   const { theme } = useContext(ThemeContext);
-  const key = useMemo(() => new URLSearchParams(window.location.search).get('key') || '', []);
+  const key = useLobbyKey();
 
   // Reload penuh berkala untuk mencegah memory leak di browser TV yang menyala terus.
   useEffect(() => {
@@ -101,7 +129,6 @@ function LobbyScreen() {
   const config = useQuery({
     queryKey: ['lobby', 'config', key],
     queryFn: () => lobbyFetch<LobbyConfig>('/api/lobby/config', key),
-    enabled: !!key,
     staleTime: Infinity,
     retry: (_count, err) => !(err instanceof LobbyHttpError && err.status === 401),
     retryDelay: CONFIG_RETRY_MS,
@@ -110,7 +137,6 @@ function LobbyScreen() {
   const summary = useQuery({
     queryKey: ['lobby', 'summary', key],
     queryFn: () => lobbyFetch<LobbySummary>('/api/lobby/summary', key),
-    enabled: !!key,
     refetchInterval: SUMMARY_REFRESH_MS,
     refetchIntervalInBackground: true,
     retry: false,
@@ -131,19 +157,6 @@ function LobbyScreen() {
     return () => clearTimeout(t);
   }, [slide, hasCameras, config.data]);
 
-  if (!key) {
-    return (
-      <div className="lobby" data-theme={theme}>
-        <div className="lobby-message">
-          <div>
-            Key lobby tidak ada
-            <p>Buka halaman ini dengan alamat /lobby?key=…</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const authErr = [config.error, summary.error].find((e) => e instanceof LobbyHttpError && [401, 403, 503].includes(e.status)) as
     | LobbyHttpError
     | undefined;
@@ -152,8 +165,18 @@ function LobbyScreen() {
       <div className="lobby" data-theme={theme}>
         <div className="lobby-message">
           <div>
-            {authErr.status === 401 ? 'Key lobby salah' : authErr.status === 403 ? 'IP layar ini tidak diizinkan' : 'Layar lobby belum siap'}
-            <p>{authErr.message}</p>
+            {authErr.status === 401
+              ? key
+                ? 'Key lobby salah'
+                : 'Key lobby tidak ada'
+              : authErr.status === 403
+                ? 'IP layar ini tidak diizinkan'
+                : 'Layar lobby belum siap'}
+            <p>
+              {authErr.status === 401
+                ? 'Buka sekali dengan alamat /lobby?key=…, atau daftarkan IP layar ini di LOBBY_ALLOWED_IPS.'
+                : authErr.message}
+            </p>
           </div>
         </div>
       </div>
@@ -399,7 +422,7 @@ function MjpegTile({ name, src, lobbyKey }: { name: string; src: string; lobbyKe
     return () => clearTimeout(t);
   }, [failed]);
 
-  const url = `${src}?key=${encodeURIComponent(lobbyKey)}&r=${attempt}`;
+  const url = `${src}?${lobbyKey ? `key=${encodeURIComponent(lobbyKey)}&` : ''}r=${attempt}`;
   return (
     <figure className="lobby-tile" data-failed={failed}>
       {failed ? <div className="lobby-offline">Kamera offline</div> : <img src={url} alt="" onError={() => setFailed(true)} />}

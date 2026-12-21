@@ -1,6 +1,6 @@
 // API untuk layar TV lobby (/lobby). Read-only, tidak memakai login JWT.
-// Auth: key dari env LOBBY_TOKEN, dikirim lewat header `x-lobby-key` atau query `?key=`.
-// Opsional: whitelist IP dari env LOBBY_ALLOWED_IPS (dipisah koma).
+// Auth: IP di env LOBBY_ALLOWED_IPS (dipisah koma) boleh masuk tanpa key. Selain itu wajib key
+// dari env LOBBY_TOKEN, dikirim lewat header `x-lobby-key` atau query `?key=`.
 // Ringkasan dibaca dari cache poller (lib/lobbyPoller.js) — request TV tidak pernah ke DVR,
 // kecuali stream kamera yang memang ditandai untuk lobby.
 const express = require('express');
@@ -20,16 +20,26 @@ function clientIp(req) {
   return String(req.socket?.remoteAddress || '').replace(/^::ffff:/i, '');
 }
 
+function lobbyAllowedIps() {
+  return (process.env.LOBBY_ALLOWED_IPS || '').split(',').map((s) => s.trim().replace(/^::ffff:/i, '')).filter(Boolean);
+}
+
+/**
+ * Akses lobby: IP di LOBBY_ALLOWED_IPS masuk tanpa key; selain itu wajib key LOBBY_TOKEN.
+ * Keduanya kosong → 503 (fitur nonaktif, bukan terbuka).
+ */
 function lobbyAuth(req, res, next) {
   res.set('Cache-Control', 'no-store');
 
   const expected = process.env.LOBBY_TOKEN || '';
-  if (!expected) return res.status(503).json({ error: 'Layar lobby belum dikonfigurasi (LOBBY_TOKEN kosong)' });
-
-  const allowed = (process.env.LOBBY_ALLOWED_IPS || '').split(',').map((s) => s.trim().replace(/^::ffff:/i, '')).filter(Boolean);
-  if (allowed.length && !allowed.includes(clientIp(req))) {
-    return res.status(403).json({ error: 'IP tidak diizinkan' });
+  const allowed = lobbyAllowedIps();
+  if (!expected && !allowed.length) {
+    return res.status(503).json({ error: 'Layar lobby belum dikonfigurasi (LOBBY_TOKEN dan LOBBY_ALLOWED_IPS kosong)' });
   }
+
+  // IP terdaftar (TV lobby) boleh masuk tanpa key.
+  if (allowed.includes(clientIp(req))) return next();
+  if (!expected) return res.status(403).json({ error: 'IP tidak diizinkan' });
 
   const given = req.get('x-lobby-key') || (typeof req.query.key === 'string' ? req.query.key : '');
   // Bandingkan hash (panjang selalu sama) supaya timingSafeEqual tidak melempar.

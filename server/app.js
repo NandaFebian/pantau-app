@@ -25,7 +25,7 @@ const routes = {
   '/api/roles': require('./routes/roles'),
   '/api/qnap': require('./routes/qnap'),
   '/api/acs': require('./routes/acs'),
-  // Layar TV lobby: auth key sendiri (LOBBY_TOKEN), read-only, bukan JWT.
+  // Layar TV lobby: auth sendiri (whitelist IP / LOBBY_TOKEN), read-only, bukan JWT.
   '/api/lobby': require('./routes/lobby'),
 };
 

@@ -149,9 +149,9 @@ function getLobbyState() {
   return state;
 }
 
-/** Mulai poller. Tidak jalan (return false) bila LOBBY_TOKEN kosong — fitur lobby nonaktif. */
+/** Mulai poller. Tidak jalan (return false) bila LOBBY_TOKEN dan LOBBY_ALLOWED_IPS kosong — fitur lobby nonaktif. */
 function startLobbyPoller({ pollMs = Number(process.env.LOBBY_POLL_MS) || DEFAULT_POLL_MS, check } = {}) {
-  if (!process.env.LOBBY_TOKEN) return false;
+  if (!process.env.LOBBY_TOKEN && !(process.env.LOBBY_ALLOWED_IPS || '').trim()) return false;
   if (running) return true;
   running = true;
   const loop = async () => {

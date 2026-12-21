@@ -117,8 +117,8 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 | `BACKUP_KEEP` | `7` | Jumlah backup harian database yang disimpan. `0` = backup nonaktif. |
 | `BACKUP_DIR` | `backups/` | Lokasi backup harian. |
 | `ACS_HOST`, `ACS_PORT`, `ACS_USER`, `ACS_PASS`, `ACS_TZ` | – | Perangkat Hikvision access control untuk menu Access Control. `ACS_TZ` default `+08:00`. |
-| `LOBBY_TOKEN` | – | Key halaman TV `/lobby`. Kosong = API lobby nonaktif (503). |
-| `LOBBY_ALLOWED_IPS` | – | Daftar IP (pisah koma) yang boleh mengakses API lobby. Kosong = semua IP. |
+| `LOBBY_ALLOWED_IPS` | – | Daftar IP TV (pisah koma) yang boleh membuka `/lobby` tanpa key. |
+| `LOBBY_TOKEN` | – | Key `/lobby` untuk perangkat di luar `LOBBY_ALLOWED_IPS`. Bila ini dan `LOBBY_ALLOWED_IPS` kosong, API lobby nonaktif (503). |
 | `LOBBY_POLL_MS` | `30000` | Interval pembaruan cache ringkasan lobby (minimum 5000). |
 | `LOBBY_MAX_STREAMS` | `16` | Batas stream kamera lobby bersamaan. Kuotanya terpisah dari 12 stream Live View. |
 | `STREAM_BASE_URL` | – | URL go2rtc untuk kamera lobby. Kosong = stream MJPEG bawaan (FFmpeg). |
@@ -146,22 +146,24 @@ Scope berlaku di semua endpoint DVR: daftar, statistik dashboard, kamera, live v
 
 Halaman `/lobby` menampilkan ringkasan untuk TV kantor: kamera online, DVR bermasalah, HDD error, dan bandwidth server dashboard. Bila ada kamera kunci, halaman bergantian menampilkan ringkasan (20 dtk) dan grid kamera (30 dtk). Data dibaca dari cache di server, jadi TV tidak pernah menghubungi DVR secara langsung.
 
-1. Buat key, lalu isi `LOBBY_TOKEN` di `.env` dan restart server:
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
-   ```
-   Opsional: batasi IP TV dengan `LOBBY_ALLOWED_IPS=192.168.1.50`.
+1. Atur akses di `.env`, lalu restart server. Pilih salah satu atau keduanya:
+   - **IP TV (paling sederhana):** `LOBBY_ALLOWED_IPS=192.168.1.50`. TV dengan IP ini membuka `/lobby` tanpa key. Pastikan IP TV tetap (IP statis atau DHCP reservation).
+   - **Key:** isi `LOBBY_TOKEN` dengan key acak, untuk perangkat yang IP-nya berubah-ubah:
+     ```bash
+     node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+     ```
+     Buka `/lobby?key=<LOBBY_TOKEN>` sekali. Key disimpan di browser itu dan dihapus dari address bar, jadi berikutnya cukup `/lobby`.
 2. Pilih kamera kunci: buka **Tabel DVR → Edit DVR**, lalu klik ikon TV di channel yang ingin tampil. Angka di sebelahnya menentukan urutan.
-3. Buka di TV: `http://<server>:<port>/lobby?key=<LOBBY_TOKEN>`
+3. Buka di TV: `http://<server>:<port>/lobby`
 
 Chrome mode kiosk (layar penuh, tanpa kursor dan bilah alamat):
 ```bash
-chrome --kiosk --autoplay-policy=no-user-gesture-required "http://server/lobby?key=xxx"
+chrome --kiosk --autoplay-policy=no-user-gesture-required "http://server/lobby"
 ```
 
 Kamera lobby memakai stream MJPEG bawaan dengan kuota sendiri (`LOBBY_MAX_STREAMS`, default 16), jadi tidak mengurangi 12 slot Live View. Untuk banyak kamera, pasang [go2rtc](https://github.com/AlexxIT/go2rtc), isi `STREAM_BASE_URL`, lalu beri nama stream `dvr<dvrId>_ch<channel>` di `go2rtc.yaml` (contoh: [`go2rtc.example.yaml`](go2rtc.example.yaml)).
 
-> 🔒 Key ikut terlihat di URL. Anggap URL TV sebagai rahasia, dan ganti `LOBBY_TOKEN` bila bocor.
+> 🔒 Semua perangkat yang memakai IP di `LOBBY_ALLOWED_IPS` bisa membuka lobby, jadi daftarkan hanya IP TV. Anggap key sebagai rahasia dan ganti `LOBBY_TOKEN` bila bocor. Browser yang sudah menyimpan key lama perlu dibuka sekali lagi dengan `?key=` yang baru.
 
 ---
 
@@ -176,7 +178,7 @@ Diatur di `server/jobs/scheduler.js`:
 | tiap 1 menit | Proses antrian retry NTP |
 | tiap jam (menit 17) | Bersihkan thumbnail |
 | 02:30 setiap hari | Perawatan database: hapus log lama, backup |
-| tiap `LOBBY_POLL_MS` (30 dtk) | Cache ringkasan layar lobby (`server/lib/lobbyPoller.js`); hanya DVR yang punya kamera lobby yang dicek langsung (1 request status, tanpa menulis ke database). Tidak jalan bila `LOBBY_TOKEN` kosong |
+| tiap `LOBBY_POLL_MS` (30 dtk) | Cache ringkasan layar lobby (`server/lib/lobbyPoller.js`); hanya DVR yang punya kamera lobby yang dicek langsung (1 request status, tanpa menulis ke database). Tidak jalan bila `LOBBY_TOKEN` dan `LOBBY_ALLOWED_IPS` kosong |
 
 ---
 
