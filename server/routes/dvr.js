@@ -2168,6 +2168,7 @@ router.post('/ping-all', authenticateToken, async (req, res) => {
 router.pingAllDevices = pingAllDevices;
 router.pingSingleDevice = pingSingleDevice;
 router.startMjpegStream = startMjpegStream;
+router.buildRtspUrls = buildRtspUrls;
 router.checkDVRStatus = checkDVRStatus;
 // Dipakai routes/acs.js (Access Control Hikvision) untuk request ISAPI dengan Basic/Digest auth.
 router.isapiRequest = isapiRequest;

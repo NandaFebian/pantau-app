@@ -1,13 +1,35 @@
-# Contoh konfigurasi go2rtc untuk kamera layar lobby (/lobby).
-# Aktifkan dengan STREAM_BASE_URL=http://<host-go2rtc>:1984 di .env.
-# Nama stream WAJIB "dvr<dvrId>_ch<channel>" (dvrId = ID DVR di dashboard).
-# Pakai sub-stream (resolusi rendah) supaya hemat bandwidth.
-streams:
-  # Hikvision: channel 1 sub-stream = 102, channel 2 = 202, dst.
-  dvr12_ch1: rtsp://user:password@192.168.1.101:554/Streaming/Channels/102
-  dvr12_ch2: rtsp://user:password@192.168.1.101:554/Streaming/Channels/202
-  # Dahua: subtype=1 = sub-stream
-  dvr40_ch1: rtsp://user:password@192.168.1.150:554/cam/realmonitor?channel=1&subtype=1
+# Konfigurasi go2rtc untuk Pantau (Live View mode Stream + layar lobby).
+# Salin ke go2rtc.yaml di samping binary go2rtc. Lihat README bagian "Live View dengan go2rtc".
+#
+# KEAMANAN: go2rtc tidak punya login dan API-nya bisa menjalankan perintah (sumber exec:).
+# Semua listener WAJIB di 127.0.0.1 atau dimatikan. Browser tidak pernah mengakses go2rtc
+# langsung: Pantau meneruskan video lewat /api/live/ws setelah cek login & scope DVR.
+# Isi .env Pantau: GO2RTC_URL=http://127.0.0.1:1984
 
 api:
-  listen: ":1984"
+  listen: "127.0.0.1:1984"
+  origin: ""          # hanya same-origin (Pantau menyambung tanpa header Origin)
+
+rtsp:
+  listen: ""          # matikan server RTSP (default :8554 membuka semua stream tanpa login ke LAN)
+
+webrtc:
+  listen: "127.0.0.1:8555"   # tidak dipakai Pantau (MSE), dikunci ke localhost
+
+srtp:
+  listen: ""          # HomeKit, tidak dipakai
+
+rtmp:
+  listen: ""
+
+log:
+  level: warn
+
+# Stream Live View tidak perlu ditulis di sini: Pantau mendaftarkannya otomatis
+# (nama dvr<id>_ch<channel>, sub-stream) saat kamera dibuka, password DVR tetap di server.
+#
+# Opsional, hanya untuk layar lobby dengan STREAM_BASE_URL (iframe go2rtc langsung, TANPA login —
+# hanya aktifkan bila go2rtc dibatasi ke IP TV lewat firewall):
+# streams:
+#   dvr12_ch1: rtsp://user:password@192.168.1.101:554/Streaming/Channels/102     # Hikvision sub-stream
+#   dvr40_ch1: rtsp://user:password@192.168.1.150:554/cam/realmonitor?channel=1&subtype=1  # Dahua

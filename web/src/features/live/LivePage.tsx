@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, Maximize, Pause, Play, Search, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -9,6 +9,7 @@ import { api, liveFrameUrl, liveStreamUrl } from '@/lib/api';
 import { useDvrs } from '@/lib/queries';
 import { cn } from '@/lib/format';
 import type { Camera, Dvr } from '@/lib/types';
+import { MseVideo } from './MseVideo';
 
 type Mode = 'snapshot' | 'stream';
 type CamFilter = 'all' | 'online' | 'offline';
@@ -204,18 +205,23 @@ export function LivePage() {
 /** Tile kamera live. Mode snapshot: frame baru tiap `tick` (dilewati jika frame sebelumnya belum selesai). */
 const LiveTile = memo(function LiveTile({ dvrId, cam, mode, active, tick, onOpen }: { dvrId: number; cam: Camera; mode: Mode; active: boolean; tick: number; onOpen: () => void }) {
   const online = cam.status === 'online';
-  const { imgRef, src, onLoad, onError, loaded } = useLiveSrc(dvrId, cam.channel_no, mode, active, tick, online);
+  const mse = useMse(mode, active, online);
+  const { imgRef, src, onLoad, onError, loaded } = useLiveSrc(dvrId, cam.channel_no, mode, active && !mse.on, tick, online);
   return (
     <button type="button" onClick={onOpen} className="group overflow-hidden rounded-lg border border-line bg-surface text-left transition-colors hover:border-line-strong">
       <div className="viewfinder feed-noise relative aspect-video">
-        <img
-          ref={imgRef}
-          src={src || undefined}
-          alt=""
-          onLoad={onLoad}
-          onError={onError}
-          className={cn('absolute inset-0 size-full object-cover transition-opacity', src && loaded ? 'opacity-100' : 'opacity-0')}
-        />
+        {mse.on ? (
+          <MseVideo dvrId={dvrId} ch={cam.channel_no} onFail={mse.fail} className="absolute inset-0 size-full object-cover" />
+        ) : (
+          <img
+            ref={imgRef}
+            src={src || undefined}
+            alt=""
+            onLoad={onLoad}
+            onError={onError}
+            className={cn('absolute inset-0 size-full object-cover transition-opacity', src && loaded ? 'opacity-100' : 'opacity-0')}
+          />
+        )}
         <span className="absolute top-2 left-2 z-2 rounded bg-black/60 px-1.5 py-px font-mono text-[10.5px] tracking-wider text-white/90">CH {String(cam.channel_no).padStart(2, '0')}</span>
         {mode === 'stream' && online && active && (
           <span className="absolute top-2 right-2 z-2 flex items-center gap-1 rounded bg-bad px-1.5 py-px font-mono text-[9.5px] font-semibold tracking-wider text-white">
@@ -233,6 +239,24 @@ const LiveTile = memo(function LiveTile({ dvrId, cam, mode, active, tick, onOpen
     </button>
   );
 });
+
+/**
+ * Mode stream memakai go2rtc (MSE, video H.264 hemat bandwidth) bila server mengaktifkan GO2RTC_URL.
+ * Gagal sekali → kamera ini kembali ke MJPEG sampai halaman dimuat ulang.
+ */
+function useMse(mode: Mode, active: boolean, online: boolean) {
+  const { data } = useQuery({
+    queryKey: ['live', 'config'],
+    queryFn: () => api<{ go2rtc: boolean }>('/api/live/config'),
+    staleTime: Infinity,
+  });
+  const [failed, setFailed] = useState(false);
+  const fail = useCallback((reason: string) => {
+    console.warn(`[Live] go2rtc gagal (${reason}), pakai MJPEG`);
+    setFailed(true);
+  }, []);
+  return { on: !!data?.go2rtc && mode === 'stream' && active && online && !failed, fail };
+}
 
 /**
  * Mengelola src <img> live. Memutus koneksi dengan mengosongkan img.src secara langsung
@@ -294,7 +318,8 @@ function useLiveSrc(dvrId: number, ch: number, mode: Mode, active: boolean, tick
 }
 
 function LiveLightbox({ dvrId, cam, mode, active, tick, onClose, container }: { dvrId: number; cam: Camera; mode: Mode; active: boolean; tick: number; onClose: () => void; container: HTMLElement | null }) {
-  const { imgRef, src, onLoad, onError } = useLiveSrc(dvrId, cam.channel_no, mode, active, tick, cam.status === 'online');
+  const mse = useMse(mode, active, cam.status === 'online');
+  const { imgRef, src, onLoad, onError } = useLiveSrc(dvrId, cam.channel_no, mode, active && !mse.on, tick, cam.status === 'online');
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', k);
@@ -318,7 +343,11 @@ function LiveLightbox({ dvrId, cam, mode, active, tick, onClose, container }: { 
           </button>
         </div>
         <div className="viewfinder feed-noise relative aspect-video">
-          <img ref={imgRef} src={src || undefined} alt="" onLoad={onLoad} onError={onError} className={cn('absolute inset-0 size-full object-contain', !src && 'opacity-0')} />
+          {mse.on ? (
+            <MseVideo dvrId={dvrId} ch={cam.channel_no} onFail={mse.fail} className="absolute inset-0 size-full object-contain" />
+          ) : (
+            <img ref={imgRef} src={src || undefined} alt="" onLoad={onLoad} onError={onError} className={cn('absolute inset-0 size-full object-contain', !src && 'opacity-0')} />
+          )}
         </div>
       </div>
     </div>,

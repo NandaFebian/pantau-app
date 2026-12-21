@@ -87,6 +87,12 @@ export function liveFrameUrl(dvrId: number, ch: number) {
   return authUrl(`/api/dvr/${dvrId}/cameras/${ch}/live-frame`, { _: Date.now() });
 }
 
+/** WebSocket Live View go2rtc (MSE), lihat server/lib/go2rtcProxy.js. */
+export function liveWsUrl(dvrId: number, ch: number) {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${authUrl('/api/live/ws', { dvr: dvrId, ch })}`;
+}
+
 export function liveStreamUrl(dvrId: number, ch: number) {
   return authUrl(`/api/dvr/${dvrId}/cameras/${ch}/stream`, { fps: 10, q: 5 });
 }

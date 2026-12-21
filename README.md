@@ -122,6 +122,7 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 | `LOBBY_POLL_MS` | `30000` | Interval pembaruan cache ringkasan lobby (minimum 5000). |
 | `LOBBY_MAX_STREAMS` | `16` | Batas stream kamera lobby bersamaan. Kuotanya terpisah dari 12 stream Live View. |
 | `STREAM_BASE_URL` | – | URL go2rtc untuk kamera lobby. Kosong = stream MJPEG bawaan (FFmpeg). |
+| `GO2RTC_URL` | – | API go2rtc di `127.0.0.1` untuk Live View mode Stream (MSE). Kosong = MJPEG bawaan. Lihat [Live View dengan go2rtc](#live-view-dengan-go2rtc). |
 | `QNAP_PROTOCOL`, `QNAP_HOST`, `QNAP_FTP_PORT`, `QNAP_FTP_ROOT`, `QNAP_USER`, `QNAP_PASS` | – | Koneksi NAS untuk Layout CCTV. Kosongkan bila tidak dipakai. |
 
 > 🔒 Jangan commit `.env`, file `*.db`, folder thumbnail, atau backup. Semuanya sudah ada di `.gitignore`.
@@ -166,6 +167,66 @@ Kamera lobby memakai stream MJPEG bawaan dengan kuota sendiri (`LOBBY_MAX_STREAM
 > 🔒 Semua perangkat yang memakai IP di `LOBBY_ALLOWED_IPS` bisa membuka lobby, jadi daftarkan hanya IP TV. Anggap key sebagai rahasia dan ganti `LOBBY_TOKEN` bila bocor. Browser yang sudah menyimpan key lama perlu dibuka sekali lagi dengan `?key=` yang baru.
 
 ---
+
+## Live View dengan go2rtc
+
+Mode **Stream** di Live View bawaannya memakai MJPEG dari FFmpeg: boros bandwidth (±2–4 Mbps per kamera) dan dibatasi 6 koneksi per browser. Dengan [go2rtc](https://github.com/AlexxIT/go2rtc), video H.264 dari DVR diteruskan apa adanya ke browser lewat MSE, jadi lebih hemat bandwidth dan CPU. Satu tarikan RTSP dipakai bersama oleh semua penonton kamera yang sama.
+
+```
+Browser ──WS /api/live/ws──► Pantau (cek login + scope DVR) ──► go2rtc 127.0.0.1:1984 ──RTSP sub-stream──► DVR
+```
+
+Stream tidak perlu ditulis di `go2rtc.yaml`. Pantau mendaftarkan `dvr<id>_ch<channel>` otomatis saat kamera dibuka, dan password DVR tidak pernah dikirim ke browser. Kamera yang gagal (codec H.265, go2rtc mati, sub-stream tidak ada) otomatis kembali ke MJPEG.
+
+> ⚠️ go2rtc tidak punya login, dan API-nya bisa menjalankan perintah di server. Selalu pakai [`go2rtc.example.yaml`](go2rtc.example.yaml), yang membuat semua listener hanya di `127.0.0.1` atau mematikannya. Jangan buka port 1984 / 8554 / 8555 ke jaringan.
+
+**Server Debian**
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin go2rtc
+sudo mkdir -p /opt/go2rtc
+sudo curl -L -o /opt/go2rtc/go2rtc https://github.com/AlexxIT/go2rtc/releases/download/v1.11.0/go2rtc_linux_amd64
+sudo chmod +x /opt/go2rtc/go2rtc
+sudo cp go2rtc.example.yaml /opt/go2rtc/go2rtc.yaml
+sudo chown -R go2rtc: /opt/go2rtc
+```
+
+`/etc/systemd/system/go2rtc.service`:
+
+```ini
+[Unit]
+Description=go2rtc (Live View Pantau)
+After=network-online.target
+
+[Service]
+User=go2rtc
+ExecStart=/opt/go2rtc/go2rtc -config /opt/go2rtc/go2rtc.yaml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now go2rtc
+ss -ltnp | grep go2rtc          # harus hanya 127.0.0.1:1984 dan 127.0.0.1:8555
+```
+
+Lalu isi `GO2RTC_URL=http://127.0.0.1:1984` di `.env` Pantau dan `sudo systemctl restart pantau`.
+
+Bila Pantau di belakang reverse proxy (nginx), teruskan header WebSocket untuk `/api/live/ws` (`proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).
+
+**Lokal (Windows)**
+
+Unduh `go2rtc_win64.zip` dari [rilis go2rtc](https://github.com/AlexxIT/go2rtc/releases), ekstrak ke folder `.go2rtc/` (sudah di-gitignore), salin `go2rtc.example.yaml` ke `.go2rtc/go2rtc.yaml`, lalu:
+
+```powershell
+.go2rtc\go2rtc_windows_amd64.exe -config .go2rtc\go2rtc.yaml
+```
+
+Isi `GO2RTC_URL=http://127.0.0.1:1984` di `.env` dan restart server. Di mode dev (`npm run dev`), Vite sudah meneruskan WebSocket `/api` ke backend.
 
 ## Job terjadwal
 
