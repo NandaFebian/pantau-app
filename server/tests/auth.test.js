@@ -127,6 +127,11 @@ describe('akun yang masih memakai password bawaan', () => {
     assert.ok(!catatan.includes('kopi-susu-9'), 'password baru tidak masuk log aktivitas');
   });
 
+  test('karakter Unicode yang terpotong ditolak, tidak membuat server macet', async () => {
+    assert.equal((await login({ password: 'x\ud800' })).status, 401);
+    assert.equal((await login({ password: BAWAAN, new_password: 'abcdef\ud800' })).status, 400);
+  });
+
   test('teks lain yang cocok dengan hash yang sama ikut ditolak', async () => {
     const r = await login({ password: BAWAAN_NUL });
     assert.equal(r.status, 403);
