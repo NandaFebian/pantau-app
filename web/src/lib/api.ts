@@ -1,6 +1,5 @@
 // Klien HTTP tunggal untuk semua panggilan ke backend Express.
-// Token JWT disimpan di localStorage dengan key yang sama seperti UI lama ('dvr_token'),
-// jadi user yang sudah login di UI lama tidak perlu login ulang.
+// Token JWT disimpan di localStorage ('dvr_token').
 
 const TOKEN_KEY = 'dvr_token';
 
@@ -24,9 +23,11 @@ export function onUnauthorized(fn: () => void) {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -66,7 +67,7 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
     if (res.status === 401 || (res.status === 403 && /token/i.test(msg))) {
       unauthorizedListeners.forEach((fn) => fn());
     }
-    throw new ApiError(msg, res.status);
+    throw new ApiError(msg, res.status, (data as { code?: string } | null)?.code);
   }
   return data as T;
 }

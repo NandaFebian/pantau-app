@@ -6,6 +6,10 @@ const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
 
 const router = express.Router();
 
+// "admin123" dulu password bawaan akun admin dan tertulis di dokumentasi publik. Yang dicek hash
+// tersimpan, bukan teks yang diketik, karena bcrypt juga menerima "admin123\0admin123".
+const isPublicPassword = (hash) => bcrypt.compareSync('admin123', hash);
+
 // POST /api/auth/login
 router.post('/login', (req, res) => {
   const { username, password } = req.body;
@@ -21,6 +25,26 @@ router.post('/login', (req, res) => {
   const valid = bcrypt.compareSync(password, user.password);
   if (!valid) {
     return res.status(401).json({ error: 'Username atau password salah' });
+  }
+
+  if (isPublicPassword(user.password)) {
+    const { new_password } = req.body;
+    if (!new_password) {
+      return res.status(403).json({
+        code: 'PASSWORD_CHANGE_REQUIRED',
+        error: `Password akun ${user.username} masih bawaan dan diketahui publik. Muat ulang halaman ini (F5), lalu buat password baru.`,
+      });
+    }
+    if (typeof new_password !== 'string' || new_password.length < 6) {
+      return res.status(400).json({ error: 'Password baru minimal 6 karakter' });
+    }
+    const hashed = bcrypt.hashSync(new_password, 10);
+    if (isPublicPassword(hashed)) {
+      return res.status(400).json({ error: 'Password baru harus berbeda dari password bawaan' });
+    }
+    db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashed, user.id);
+    db.prepare('INSERT INTO activity_logs (user_id, action, detail) VALUES (?, ?, ?)')
+      .run(user.id, 'RESET_PASSWORD', `${user.username} — Ganti password bawaan saat login`);
   }
 
   const token = jwt.sign(

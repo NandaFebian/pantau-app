@@ -7,7 +7,7 @@ interface AuthState {
   status: 'loading' | 'anonymous' | 'authenticated';
   user: User | null;
   perms: Permissions | null;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, newPassword?: string) => Promise<void>;
   logout: () => void;
   canEditCamera: boolean;
   isSuperadmin: boolean;
@@ -55,8 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [logout]);
 
   const login = useCallback(
-    async (username: string, password: string) => {
-      const data = await api<{ token: string; user: User }>('/api/auth/login', { method: 'POST', body: { username, password } });
+    async (username: string, password: string, newPassword?: string) => {
+      const data = await api<{ token: string; user: User }>('/api/auth/login', { method: 'POST', body: { username, password, new_password: newPassword } });
       setToken(data.token);
       await bootstrap();
     },

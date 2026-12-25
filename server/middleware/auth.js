@@ -5,11 +5,13 @@ const { isProduction } = require('../env');
 
 // JWT_SECRET wajib diset di .env untuk produksi. Tanpa itu (mode dev), dibuat secret
 // acak per proses — artinya semua sesi login hilang setiap server restart.
-const JWT_SECRET = process.env.JWT_SECRET || (() => {
+const baseSecret = process.env.JWT_SECRET || (() => {
   if (isProduction) throw new Error('JWT_SECRET belum diset. Salin .env.example ke .env lalu isi JWT_SECRET.');
   console.warn('⚠ JWT_SECRET belum diset — memakai secret acak sementara (login hilang tiap restart). Lihat .env.example.');
   return crypto.randomBytes(48).toString('hex');
 })();
+// Akhiran ini membatalkan semua token lama, termasuk yang didapat dengan password bawaan.
+const JWT_SECRET = `${baseSecret}:2`;
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];

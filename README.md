@@ -59,9 +59,11 @@ npm start
 
 Buka `http://localhost:3002` (atau port sesuai `PORT`).
 
-**Login pertama:** user `admin` dengan password dari `ADMIN_INITIAL_PASSWORD`. Kalau variabel itu kosong, passwordnya `admin123`.
+**Login pertama:** user `admin` dengan password dari `ADMIN_INITIAL_PASSWORD`. Kalau variabel itu kosong, server membuat password acak dan menampilkannya sekali di log saat database pertama kali dibuat.
 
 > ⚠️ Segera ganti password `admin` setelah login pertama.
+
+Akun yang masih memakai password bawaan versi lama wajib membuat password baru saat login.
 
 ### Mode pengembangan
 
@@ -90,6 +92,8 @@ pm2 restart dvr-dashboard            # atau cara restart yang dipakai
 
 Migrasi database berjalan otomatis saat server start (`server/database.js`).
 
+Setelah `web/` diperbarui, minta semua user memuat ulang tab yang masih terbuka (F5), karena tab itu masih memakai halaman versi lama.
+
 Contoh menjalankan server dengan PM2 agar ikut menyala setelah reboot:
 
 ```bash
@@ -109,7 +113,7 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 | `JWT_SECRET` | acak tiap start | **Wajib di produksi.** Tanpa nilai ini semua user ter-logout setiap restart. Buat dengan `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. |
 | `NODE_ENV` | – | Bila `production`, server menolak start tanpa `JWT_SECRET`. |
 | `PORT` | `3002` | Port HTTP. |
-| `ADMIN_INITIAL_PASSWORD` | `admin123` | Password awal `admin`, hanya dipakai saat database pertama kali dibuat. |
+| `ADMIN_INITIAL_PASSWORD` | acak, tampil di log | Password awal `admin`, hanya dipakai saat database pertama kali dibuat. |
 | `DB_PATH` | `dvr_monitor.db` di root | Lokasi file SQLite. |
 | `THUMBNAIL_MAX_AGE_DAYS` | `30` | Snapshot yang lebih tua dari N hari diambil ulang. `0` = tidak berdasarkan umur. |
 | `THUMBNAIL_DIR` | `public/thumbnails` | Folder snapshot kamera. |

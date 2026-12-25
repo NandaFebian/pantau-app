@@ -1,5 +1,6 @@
 const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const path = require('path');
 
 // DB_PATH opsional (mis. untuk testing dengan salinan database); default tidak berubah.
@@ -398,7 +399,7 @@ db.exec(`
 const adminExists = db.prepare("SELECT id FROM users WHERE username = 'admin'").get();
 
 if (!adminExists) {
-  const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || 'admin123';
+  const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || crypto.randomBytes(9).toString('base64url');
   const hashedPassword = bcrypt.hashSync(initialAdminPassword, 10);
 
   // Buat user admin default
@@ -438,7 +439,7 @@ if (!adminExists) {
   console.log('✓ Database diinisialisasi dengan data contoh');
   console.log(process.env.ADMIN_INITIAL_PASSWORD
     ? '✓ User admin dibuat dengan password dari ADMIN_INITIAL_PASSWORD'
-    : '✓ Login default: admin / admin123 — SEGERA ganti password!');
+    : `✓ User admin dibuat. Password awal (hanya tampil sekali): ${initialAdminPassword}`);
 }
 
 // =============================================
