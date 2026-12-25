@@ -15,6 +15,20 @@ function isPrivilegedRole(roleKey) {
   return !!(role.can_manage_dvr || role.can_manage_users || role.can_manage_locations || role.access_all_locations_default);
 }
 
+// Aturan memberi role, dipakai saat membuat dan mengedit user. → null bila boleh.
+function checkRoleGrant(actor, role) {
+  // Wajib teks: better-sqlite3 membaca ["superadmin"] sebagai "superadmin", tetapi === di bawah tidak.
+  const exists = typeof role === 'string' && db.prepare('SELECT 1 FROM roles WHERE key = ?').get(role);
+  if (!exists) return { status: 400, error: 'Role tidak valid' };
+  if (actor.role !== 'superadmin' && role === 'superadmin') {
+    return { status: 403, error: 'Hanya superadmin yang bisa memberi role superadmin' };
+  }
+  if (!['superadmin', 'admin'].includes(actor.role) && isPrivilegedRole(role)) {
+    return { status: 403, error: 'Anda tidak memiliki izin untuk memberikan role ini' };
+  }
+  return null;
+}
+
 // GET /api/users — daftar semua user
 router.get('/', authenticateToken, requireUserManagement, (req, res) => {
   const users = db.prepare(`
@@ -32,15 +46,8 @@ router.post('/', authenticateToken, requireUserManagement, (req, res) => {
   }
   if (password.length < 6) return res.status(400).json({ error: 'Password minimal 6 karakter' });
 
-  const roleRow = db.prepare('SELECT key FROM roles WHERE key = ?').get(role || 'viewer');
-  if (!roleRow) return res.status(400).json({ error: 'Role tidak valid' });
-
-  if (req.user.role !== 'superadmin' && role === 'superadmin') {
-    return res.status(403).json({ error: 'Hanya superadmin yang bisa membuat superadmin' });
-  }
-  if (!['superadmin', 'admin'].includes(req.user.role) && isPrivilegedRole(role || 'viewer')) {
-    return res.status(403).json({ error: 'Anda tidak memiliki izin untuk membuat user dengan role ini' });
-  }
+  const denied = checkRoleGrant(req.user, role || 'viewer');
+  if (denied) return res.status(denied.status).json({ error: denied.error });
 
   try {
     const hashed = bcrypt.hashSync(password, 10);
@@ -69,23 +76,19 @@ router.put('/:id', authenticateToken, requireUserManagement, (req, res) => {
   if (req.user.role !== 'superadmin' && user.role === 'superadmin') {
     return res.status(403).json({ error: 'Tidak dapat mengubah akun superadmin' });
   }
-  if (role) {
-    const roleRow = db.prepare('SELECT key FROM roles WHERE key = ?').get(role);
-    if (!roleRow) return res.status(400).json({ error: 'Role tidak valid' });
-    if (!['superadmin', 'admin'].includes(req.user.role) && isPrivilegedRole(role)) {
-      return res.status(403).json({ error: 'Anda tidak memiliki izin untuk memberikan role ini' });
-    }
-  }
+  const denied = role && checkRoleGrant(req.user, role);
+  if (denied) return res.status(denied.status).json({ error: denied.error });
 
+  // Parameter bernama: dengan "?", array di full_name dibentangkan dan isinya bisa mendarat di kolom role.
   db.prepare(`
-    UPDATE users SET full_name=?, email=?, role=?, is_active=? WHERE id=?
-  `).run(
-    full_name || user.full_name,
-    email !== undefined ? email : user.email,
-    role || user.role,
-    is_active !== undefined ? is_active : user.is_active,
-    req.params.id
-  );
+    UPDATE users SET full_name=@full_name, email=@email, role=@role, is_active=@is_active WHERE id=@id
+  `).run({
+    full_name: full_name || user.full_name,
+    email: email !== undefined ? email : user.email,
+    role: role || user.role,
+    is_active: is_active !== undefined ? is_active : user.is_active,
+    id: req.params.id
+  });
 
   res.json({ message: 'User berhasil diperbarui' });
 });

@@ -131,7 +131,7 @@ Semua konfigurasi ada di `.env`. Template lengkap ada di [`.env.example`](.env.e
 
 ## Role & hak akses
 
-Izin diatur di halaman **Role**. Setiap role punya izin: kelola DVR, kelola user, kelola lokasi, dan akses semua lokasi. `superadmin` dan `admin` selalu punya semua izin.
+Izin diatur di halaman **Role**. Setiap role punya izin: kelola DVR, kelola user, kelola lokasi, dan akses semua lokasi. `superadmin` dan `admin` selalu punya semua izin. Role `superadmin` hanya bisa diberikan oleh superadmin.
 
 Data yang terlihat oleh user dibatasi oleh **scope lokasi**:
 
