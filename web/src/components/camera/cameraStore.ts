@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 /**
  * Store kecil di luar React untuk state per-kamera yang harus sinkron di
  * semua tempat (kartu di Tabel DVR, Galeri, dan modal preview):
- *  - src snapshot terbaru setelah refresh
+ *  - src snapshot terbaru setelah refresh (tanpa token: store ini tetap hidup setelah ganti akun)
  *  - waktu snapshot terakhir
  *  - nama kamera setelah di-edit
  *  - status "sedang memuat"

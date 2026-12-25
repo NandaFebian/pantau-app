@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, ExternalLink, Loader2, Pencil, RefreshCw } from 'lucide-react';
-import { api, thumbnailUrl } from '@/lib/api';
+import { api, authUrl, thumbnailUrl } from '@/lib/api';
 import { useAuth } from '@/auth/AuthContext';
 import { Modal } from '@/components/ui/Modal';
 import { Button, Field, StatusBadge } from '@/components/ui/primitives';
@@ -40,7 +40,7 @@ function PreviewModal({ cam, onClose, onEdit }: { cam: CamInfo; onClose: () => v
   const toast = useToast();
   const ov = useCamOverride(camKey(cam.dvrId, cam.channelNo));
   const [bust] = useState(() => Date.now());
-  const src = ov?.src || thumbnailUrl(cam.dvrId, cam.channelNo, bust);
+  const src = ov?.src ? authUrl(ov.src) : thumbnailUrl(cam.dvrId, cam.channelNo, bust);
   const name = ov?.name ?? cam.name;
 
   const refresh = async () => {

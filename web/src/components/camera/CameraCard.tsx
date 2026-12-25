@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { CalendarDays, Camera as CameraIcon, Loader2, Maximize2, Pencil, RefreshCw, Server } from 'lucide-react';
-import { thumbnailUrl } from '@/lib/api';
+import { authUrl, thumbnailUrl } from '@/lib/api';
 import { cn, formatShortDate } from '@/lib/format';
 import { useToast } from '@/components/ui/feedback';
 import { camKey, queueAutoSnapshot, refreshSnapshot, useCamOverride } from './cameraStore';
@@ -93,9 +93,9 @@ export function CamFrame({ cam, className, eager }: { cam: CamInfo; className?: 
 
   let src: string | undefined;
   if (visible) {
-    if (ov?.src) src = ov.src;
+    if (ov?.src) src = authUrl(ov.src);
     else if (fallback || !cam.thumbnailPath) src = thumbnailUrl(cam.dvrId, cam.channelNo, fallback ? Date.now() : undefined);
-    else src = `${cam.thumbnailPath}?t=${encodeURIComponent(cam.lastAt || '')}`;
+    else src = authUrl(cam.thumbnailPath, { t: cam.lastAt || '' });
   }
   // reset state "loaded" saat sumber berubah
   useEffect(() => setLoaded(false), [src]);

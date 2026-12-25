@@ -11,8 +11,10 @@ const rateLimitPkg = require('express-rate-limit');
 const rateLimit = rateLimitPkg.rateLimit || rateLimitPkg.default || rateLimitPkg;
 
 const { bandwidthMiddleware } = require('./lib/bandwidthTracker');
+const { authenticateToken } = require('./middleware/auth');
 const { gzipJson, gzipStatic } = require('./middleware/compression');
 const { THUMBNAIL_DIR } = require('./lib/paths');
+const { canAccessDvr } = require('./lib/scope');
 
 const routes = {
   '/api/auth': require('./routes/auth'),
@@ -40,6 +42,11 @@ for (const [mount, mod] of Object.entries(routes)) {
 const WEB_DIST = path.join(__dirname, '..', 'web', 'dist');
 const hasBuiltUi = () => fs.existsSync(path.join(WEB_DIST, 'index.html'));
 
+const RELOAD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">
+  <rect width="320" height="180" fill="#0f172a"/>
+  <text x="160" y="96" fill="#e2e8f0" font-family="sans-serif" font-size="18" text-anchor="middle">Muat ulang halaman</text>
+</svg>`;
+
 function createApp() {
   const app = express();
 
@@ -66,8 +73,25 @@ function createApp() {
   app.use('/api', (req, res) => res.status(404).json({ error: `Endpoint tidak ditemukan: ${req.method} ${req.originalUrl}` }));
 
   // ---------- File statis ----------
-  // Snapshot kamera hasil refresh-thumbnail (default public/thumbnails, env THUMBNAIL_DIR)
-  app.use('/thumbnails', express.static(THUMBNAIL_DIR, { maxAge: 0 }));
+  // Snapshot kamera hasil refresh-thumbnail (default public/thumbnails, env THUMBNAIL_DIR).
+  // Aturannya sama dengan /api/dvr/:id: wajib login, dan DVR di luar scope user dibalas 404.
+  app.use(
+    '/thumbnails',
+    // Tab yang dibuka sebelum foto dikunci tidak mengirim token. Kalau <img>-nya gagal, tab itu beralih ke
+    // /api/dvr/:id/cameras/:ch/thumbnail tanpa henti dan DVR ikut dihubungi, jadi 401 ini berisi gambar.
+    (req, res, next) => {
+      if (req.headers.authorization || req.query.token) return next();
+      return res.status(401).type('svg').send(RELOAD_SVG);
+    },
+    authenticateToken,
+    (req, res, next) => {
+      // Nama harus persis: express.static juga membuka cam_1_1.jpg%2F..%2Fcam_2_1.jpg, yaitu foto DVR 2.
+      const dvrId = /^\/cam_(\d+)_\d+\.jpg$/.exec(req.path)?.[1];
+      if (dvrId && canAccessDvr(req.user.id, Number(dvrId))) return next();
+      return res.status(404).json({ error: 'Foto tidak ditemukan' });
+    },
+    express.static(THUMBNAIL_DIR, { setHeaders: (res) => res.set('Cache-Control', 'private, no-cache') }),
+  );
 
   // Frontend React (hasil `npm run build` → web/dist)
   const assetsDir = `${path.sep}assets${path.sep}`;

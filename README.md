@@ -139,7 +139,7 @@ Data yang terlihat oleh user dibatasi oleh **scope lokasi**:
 2. **Scope role**, dipakai sebagai default bila user belum punya scope sendiri.
 3. **Akses semua lokasi**, dari role atau dari user, membuka semua DVR.
 
-Scope berlaku di semua endpoint DVR: daftar, statistik dashboard, kamera, live view, cek rekaman, NTP, dan log downtime. DVR di luar scope dibalas `404`. Aturannya ada di `server/lib/scope.js` (`dvrScopeFilter`, `canAccessDvr`).
+Scope berlaku di semua endpoint DVR: daftar, statistik dashboard, kamera, foto kamera (`/thumbnails`), live view, cek rekaman, NTP, dan log downtime. DVR di luar scope dibalas `404`. Aturannya ada di `server/lib/scope.js` (`dvrScopeFilter`, `canAccessDvr`).
 
 ---
 
