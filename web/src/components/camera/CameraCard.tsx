@@ -79,8 +79,8 @@ export function CamFrame({ cam, className, eager }: { cam: CamInfo; className?: 
   const ov = useCamOverride(key);
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!!eager);
-  const [fallback, setFallback] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [failedAt, setFailedAt] = useState(0);
+  const [loadedSrc, setLoadedSrc] = useState('');
 
   useEffect(() => {
     if (visible || !ref.current) return;
@@ -94,11 +94,12 @@ export function CamFrame({ cam, className, eager }: { cam: CamInfo; className?: 
   let src: string | undefined;
   if (visible) {
     if (ov?.src) src = authUrl(ov.src);
-    else if (fallback || !cam.thumbnailPath) src = thumbnailUrl(cam.dvrId, cam.channelNo, fallback ? Date.now() : undefined);
+    // Waktunya disimpan sekali saat gagal. Date.now() di sini mengganti src tiap render, jadi foto diminta tanpa henti.
+    else if (failedAt || !cam.thumbnailPath) src = thumbnailUrl(cam.dvrId, cam.channelNo, failedAt || undefined);
     else src = authUrl(cam.thumbnailPath, { t: cam.lastAt || '' });
   }
-  // reset state "loaded" saat sumber berubah
-  useEffect(() => setLoaded(false), [src]);
+  // Bukan direset lewat useEffect: foto dari cache selesai dimuat sebelum effect jalan, lalu tersembunyi terus.
+  const loaded = !!src && loadedSrc === src;
 
   return (
     <div ref={ref} className={cn('viewfinder feed-noise aspect-video w-full', className)}>
@@ -109,8 +110,8 @@ export function CamFrame({ cam, className, eager }: { cam: CamInfo; className?: 
           alt={cam.name}
           decoding="async"
           loading="lazy"
-          onLoad={() => setLoaded(true)}
-          onError={() => !fallback && !ov?.src && setFallback(true)}
+          onLoad={() => setLoadedSrc(src)}
+          onError={() => !failedAt && !ov?.src && setFailedAt(Date.now())}
           className={cn('absolute inset-0 size-full object-cover transition-opacity duration-300', loaded ? 'opacity-100' : 'opacity-0', !cam.online && 'grayscale-[0.6]')}
         />
       )}
